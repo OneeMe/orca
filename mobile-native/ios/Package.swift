@@ -1,0 +1,24 @@
+// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "OrcaNative",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [
+        .library(name: "OrcaUI", targets: ["OrcaUI"]),
+        .executable(name: "orca-native-probe", targets: ["OrcaProbe"])
+    ],
+    dependencies: [
+        .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.12.0")
+    ],
+    targets: [
+        .target(name: "OrcaProtocol"),
+        .target(name: "OrcaTransport", dependencies: [
+            "OrcaProtocol", .product(name: "Clibsodium", package: "swift-sodium")
+        ]),
+        .target(name: "OrcaCore", dependencies: ["OrcaProtocol", "OrcaTransport"]),
+        .target(name: "OrcaUI", dependencies: ["OrcaCore", "OrcaProtocol", "OrcaTransport"]),
+        .executableTarget(name: "OrcaProbe", dependencies: ["OrcaProtocol", "OrcaTransport"]),
+        .testTarget(name: "OrcaNativeTests", dependencies: ["OrcaProtocol", "OrcaTransport", "OrcaCore"])
+    ]
+)
