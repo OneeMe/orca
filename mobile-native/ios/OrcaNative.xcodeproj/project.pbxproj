@@ -1,0 +1,130 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        A10000000000000000000001 = {isa = PBXBuildFile; fileRef = A10000000000000000000002; };
+        A10000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrcaApp.swift; sourceTree = "<group>"; };
+        A10000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+        A10000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = OrcaNative.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        A10000000000000000000005 = {isa = PBXBuildFile; productRef = A10000000000000000000006; };
+        A10000000000000000000006 = {isa = XCSwiftPackageProductDependency; package = A10000000000000000000007; productName = OrcaUI; };
+        A10000000000000000000007 = {isa = XCLocalSwiftPackageReference; relativePath = "."; };
+        A10000000000000000000008 = {
+            isa = PBXGroup;
+            children = (A10000000000000000000009, A1000000000000000000000A);
+            sourceTree = "<group>";
+        };
+        A10000000000000000000009 = {
+            isa = PBXGroup;
+            children = (A10000000000000000000002, A10000000000000000000003);
+            path = OrcaApp;
+            sourceTree = "<group>";
+        };
+        A1000000000000000000000A = {
+            isa = PBXGroup;
+            children = (A10000000000000000000004);
+            name = Products;
+            sourceTree = "<group>";
+        };
+        A1000000000000000000000B = {
+            isa = PBXProject;
+            attributes = {LastSwiftUpdateCheck = 2710; LastUpgradeCheck = 2710;};
+            buildConfigurationList = A1000000000000000000000C;
+            compatibilityVersion = "Xcode 14.0";
+            developmentRegion = en;
+            knownRegions = (en, Base);
+            mainGroup = A10000000000000000000008;
+            packageReferences = (A10000000000000000000007);
+            productRefGroup = A1000000000000000000000A;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (A1000000000000000000000D);
+        };
+        A1000000000000000000000C = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A1000000000000000000000E, A1000000000000000000000F);
+            defaultConfigurationName = Release;
+        };
+        A1000000000000000000000D = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A10000000000000000000010;
+            buildPhases = (A10000000000000000000011, A10000000000000000000012);
+            buildRules = ();
+            dependencies = ();
+            name = OrcaNative;
+            packageProductDependencies = (A10000000000000000000006);
+            productName = OrcaNative;
+            productReference = A10000000000000000000004;
+            productType = "com.apple.product-type.application";
+        };
+        A1000000000000000000000E = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                SDKROOT = iphoneos;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                SWIFT_VERSION = 6.0;
+                ENABLE_TESTABILITY = YES;
+                ONLY_ACTIVE_ARCH = YES;
+                SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+            };
+            name = Debug;
+        };
+        A1000000000000000000000F = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                ALWAYS_SEARCH_USER_PATHS = NO;
+                SDKROOT = iphoneos;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                SWIFT_VERSION = 6.0;
+            };
+            name = Release;
+        };
+        A10000000000000000000010 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A10000000000000000000013, A10000000000000000000014);
+            defaultConfigurationName = Release;
+        };
+        A10000000000000000000011 = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A10000000000000000000001);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A10000000000000000000012 = {
+            isa = PBXFrameworksBuildPhase;
+            buildActionMask = 2147483647;
+            files = (A10000000000000000000005);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
+        A10000000000000000000013 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CURRENT_PROJECT_VERSION = 1;
+                MARKETING_VERSION = 0.1.0;
+                INFOPLIST_FILE = OrcaApp/Info.plist;
+                PRODUCT_BUNDLE_IDENTIFIER = dev.onee.orca-native;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                TARGETED_DEVICE_FAMILY = 1;
+            };
+            name = Debug;
+        };
+        A10000000000000000000014 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CURRENT_PROJECT_VERSION = 1;
+                MARKETING_VERSION = 0.1.0;
+                INFOPLIST_FILE = OrcaApp/Info.plist;
+                PRODUCT_BUNDLE_IDENTIFIER = dev.onee.orca-native;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                TARGETED_DEVICE_FAMILY = 1;
+            };
+            name = Release;
+        };
+    };
+    rootObject = A1000000000000000000000B;
+}
