@@ -1,7 +1,69 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import OrcaProtocol
 @testable import OrcaTransport
+
+@Test func advertisesStructuredSessionAudienceDuringKeyAuthentication() async throws {
+    let device = DeviceKey()
+    let host = CapabilityHandshakeSocket()
+    _ = try await HostDialer.handshake(socket: host, publicKey: host.publicKey,
+                                      credential: .key(deviceId: "fixture", secret: device.secret),
+                                      relayHostID: nil)
+    let auth = await host.authentication
+    let scope = Set(auth["clientCapabilities"].array?.compactMap(\.string) ?? [])
+    #expect(auth["deviceId"] == .string("fixture"))
+    #expect(scope.isSuperset(of: [
+        "agent-session.structured.v1", "agent-session.structured.claude.v1",
+        "agent-session.structured.registered-agents.v1", "agent-session.structured.pi-dialogs.v1",
+        "agent-session.current-requests.v1", "agent-session.turn-item.v1"
+    ]))
+}
+
+private actor CapabilityHandshakeSocket: Socket {
+    private let host = Curve25519.KeyAgreement.PrivateKey()
+    nonisolated var publicKey: Data { host.publicKey.rawRepresentation }
+    private var frames: EncryptedFrames?
+    private var reply: SocketMessage?
+    private(set) var authentication: JSON = .null
+
+    func send(_ message: SocketMessage) throws {
+        if var frames {
+            guard case let .text(text) = message else { throw OrcaError.disconnected }
+            let envelope = try #require(Data(base64Encoded: text))
+            authentication = try JSON.parse(frames.open(envelope, binary: false))
+            let accepted = JSON.object([
+                "type": .string("e2ee_authenticated"), "v": .integer(2),
+                "transcriptHashB64": .string(frames.schedule.transcriptHash.base64EncodedString())
+            ])
+            reply = .text(try frames.seal(accepted.data(), binary: false).base64EncodedString())
+            self.frames = frames
+            return
+        }
+
+        let hello = try message.json()
+        let clientKey = try #require(Data(base64Encoded: hello["clientPublicKeyB64"].string ?? ""))
+        let clientNonce = try #require(Data(base64Encoded: hello["clientNonceB64"].string ?? ""))
+        let nonce = Data(repeating: 42, count: 32)
+        let transcript = ClientHandshake.transcript(clientPublic: clientKey, clientNonce: clientNonce,
+                                                    desktopPublic: publicKey, desktopNonce: nonce,
+                                                    transport: "direct", relayHostID: nil)
+        let shared = try SodiumBox.shared(secret: host.rawRepresentation, peer: clientKey)
+        frames = EncryptedFrames(schedule: KeySchedule(shared: shared, transcript: transcript,
+                                                       clientNonce: clientNonce, desktopNonce: nonce),
+                                 isResponder: true)
+        reply = try SocketMessage(json: .object([
+            "type": .string("e2ee_ready"), "v": .integer(2), "context": hello["context"],
+            "clientNonceB64": hello["clientNonceB64"], "desktopNonceB64": .string(nonce.base64EncodedString()),
+            "desktopPublicKeyB64": .string(publicKey.base64EncodedString()),
+            "selection": .object(["framing": .integer(2), "payloadKinds": .array([.string("text"), .string("binary")])])
+        ]))
+    }
+
+    func receive() throws -> SocketMessage { try #require(reply) }
+
+    nonisolated func close() {}
+}
 
 @Test(.timeLimit(.minutes(1))) func routesEncryptedUnaryAndStreamingResponses() async throws {
     let key = Data(repeating: 1, count: 32)

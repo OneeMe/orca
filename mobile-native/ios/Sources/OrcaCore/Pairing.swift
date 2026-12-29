@@ -58,6 +58,13 @@ public struct Pairing: Sendable {
         let candidate = try await dial(endpoint: host.endpoint.flatMap(PairingOffer.directURL), relay: host.relay,
                                        invite: false, publicKey: host.publicKey, credential: host.credential)
         do {
+            if case .token = host.credential {
+                do {
+                    _ = try await candidate.channel.call("runtime.clientCapabilities.update", .object([
+                        "clientCapabilities": .array(HostDialer.clientCapabilities.map(JSON.string))
+                    ]))
+                } catch let OrcaError.refused(code, _) where code == "method_not_found" {}
+            }
             let status = try await HostStatus(candidate.channel.call("status.get", .object([:])))
             guard status.runtimeID == host.id else { throw OrcaError.malformed("The paired runtime has changed.") }
             return candidate

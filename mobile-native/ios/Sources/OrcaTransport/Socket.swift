@@ -93,8 +93,9 @@ public struct DialedHost: Sendable {
 
 public enum HostDialer {
     public static let clientCapabilities = [
+        "agent-session.structured.v1", "agent-session.structured.claude.v1",
+        "agent-session.structured.registered-agents.v1", "agent-session.structured.pi-dialogs.v1",
         "agent-session.current-requests.v1", "agent-session.turn-item.v1",
-        "agent-session.structured.registered-agents.v1"
     ]
 
     public static func direct(url: URL, publicKey: Data, credential: DeviceCredential) async throws -> DialedHost {
