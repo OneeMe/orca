@@ -56,6 +56,7 @@ private struct PairingView: View {
     let pairing: Pairing
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
+    @FocusState private var codeFocused: Bool
     @State private var offer: PairingOffer?
     @State private var error: String?
     @State private var pairingInProgress = false
@@ -68,6 +69,7 @@ private struct PairingView: View {
             Form {
                 Section("Mobile pairing code") {
                     SecureField("Paste a pairing code", text: $code)
+                        .focused($codeFocused)
                         .disabled(pairingInProgress)
                     #if os(iOS)
                     Button("Scan QR code", systemImage: "qrcode.viewfinder") { scanning = true }
@@ -106,7 +108,11 @@ private struct PairingView: View {
     }
 
     private func review(_ value: String) {
-        do { offer = try PairingOffer.parse(value); error = nil }
+        do {
+            offer = try PairingOffer.parse(value)
+            error = nil
+            codeFocused = false
+        }
         catch { offer = nil; self.error = error.localizedDescription }
     }
 
