@@ -17,8 +17,10 @@ let package = Package(
             "OrcaProtocol", .product(name: "Clibsodium", package: "swift-sodium")
         ]),
         .target(name: "OrcaCore", dependencies: ["OrcaProtocol", "OrcaTransport"]),
-        .target(name: "OrcaUI", dependencies: ["OrcaCore", "OrcaProtocol", "OrcaTransport"]),
+        .target(name: "OrcaMarkdown", dependencies: ["OrcaProtocol"]),
+        .target(name: "OrcaVisuals", dependencies: ["OrcaProtocol", "OrcaTransport"]),
+        .target(name: "OrcaUI", dependencies: ["OrcaCore", "OrcaProtocol", "OrcaTransport", "OrcaMarkdown", "OrcaVisuals"]),
         .executableTarget(name: "OrcaProbe", dependencies: ["OrcaProtocol", "OrcaTransport"]),
-        .testTarget(name: "OrcaNativeTests", dependencies: ["OrcaProtocol", "OrcaTransport", "OrcaCore"])
+        .testTarget(name: "OrcaNativeTests", dependencies: ["OrcaProtocol", "OrcaTransport", "OrcaCore", "OrcaMarkdown", "OrcaVisuals"])
     ]
 )
