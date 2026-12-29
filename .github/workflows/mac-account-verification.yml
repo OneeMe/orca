@@ -15,8 +15,7 @@ jobs:
       ORCA_BACKGROUND_LAUNCH: '1'
       ORCA_BUILD_OUTPUT_CACHE: '0'
       ORCA_TELEMETRY_DISABLED: '1'
-      FIXTURE_launch: SUITE
-      FIXTURE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      FIXTURE_SUITE: launch
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,13 +32,15 @@ jobs:
           cache-pnpm-store: 'false'
           persist-native-cache: 'false'
       - name: Run candidate desktop
+        env:
+          FIXTURE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           if ! pnpm run build:electron-vite --mode e2e > "$RUNNER_TEMP/candidate-build.log" 2>&1; then
             echo 'MAC_RECEIPT {"build":"candidate","name":"build","blocked":"desktop-build-failed"}'
             tail -45 "$RUNNER_TEMP/candidate-build.log" | sed "s|$GITHUB_WORKSPACE|<checkout>|g; s|$HOME|<runner-home>|g; s|$RUNNER_TEMP|<runner-temp>|g"
             exit 1
           fi
-          node "$RUNNER_TEMP/account-driver/driver.cjs" "$FIXTURE_launch" candidate
+          node "$RUNNER_TEMP/account-driver/driver.cjs" "$FIXTURE_SUITE" candidate
       - name: Check out release
         if: ${{ !cancelled() }}
         uses: actions/checkout@v6
@@ -56,10 +57,12 @@ jobs:
           persist-native-cache: 'false'
       - name: Run release desktop
         if: ${{ !cancelled() && steps.release_dependencies.outcome == 'success' }}
+        env:
+          FIXTURE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
           if ! pnpm run build:electron-vite --mode e2e > "$RUNNER_TEMP/release-build.log" 2>&1; then
             echo 'MAC_RECEIPT {"build":"release","name":"build","blocked":"desktop-build-failed"}'
             tail -45 "$RUNNER_TEMP/release-build.log" | sed "s|$GITHUB_WORKSPACE|<checkout>|g; s|$HOME|<runner-home>|g; s|$RUNNER_TEMP|<runner-temp>|g"
             exit 1
           fi
-          node "$RUNNER_TEMP/account-driver/driver.cjs" "$FIXTURE_launch" release
+          node "$RUNNER_TEMP/account-driver/driver.cjs" "$FIXTURE_SUITE" release
