@@ -54,7 +54,7 @@ ORCA_BACKGROUND_LAUNCH=1 timeout 20 "$HOME/.cache/orca-native-m2/swift/debug/orc
 
 模拟器 ID 来自本机 `xcrun simctl list devices available`。探针 `--status-stdin` 可用于隔离的本机 orcad 及一次性测试 offer。探针不打印 token 并且只调用 `status.get`。
 
-M2 用 Xcode 27.1 构建 iPhone Duo / iOS 27.1 模拟器通过。首次构建发现 WebKit 返回可选规则列表，添加规则失败保护后复验通过。Swift 测试两次在附件测试的外层字典可选值处编译失败，已补上解包，按仓库规则停止重跑。M2 测试没有进入执行阶段。
+M2 用 Xcode 27.1 构建 iPhone Duo / iOS 27.1 模拟器通过。首次构建发现 WebKit 返回可选规则列表，添加规则失败保护后复验通过。修正附件测试的字典可选值解包后，完整 Swift 测试在提交 `45efbc6fb9c` 上编译并执行，16 项全部通过，其中 8 项为 M2 新增用例。
 
 M1 的隔离 orcad 探针已完成 E2EE 鉴权并读回 514 项能力。M2 未启动模拟器或连接真实 provider，手机设备注册、真实 Agent/Item 写入、公网 Relay 和 APNs 仍待联调。本机调试 Bundle ID 为 `dev.onee.orca-native`。
 
