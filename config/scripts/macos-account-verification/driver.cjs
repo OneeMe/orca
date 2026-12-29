@@ -7,7 +7,7 @@ const suite = process.argv[2]
 const build = process.argv[3]
 const hosted = process.env.RUNNER_TEMP
 if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS !== 'true' ||
-    process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || !hosted ||
+    process.env.FIXTURE_RUNNER_ENVIRONMENT !== 'github-hosted' || !hosted ||
     !['vault','launch'].includes(suite) || !['release','candidate'].includes(build)) {
   throw new Error('This driver requires a disposable hosted runner')
 }
@@ -73,6 +73,9 @@ async function start(checkEncryption = true) {
     },
     timeout:45000
   })
+  page = await app.firstWindow({timeout:35000})
+  page.setDefaultTimeout(7000)
+  await page.setViewportSize({width:1440,height:900})
   const checked = await app.evaluate(async ({ app, safeStorage }, expected) => {
     const fs = process.getBuiltinModule('node:fs')
     const agent = fs.realpathSync(expected.fake)
@@ -84,9 +87,6 @@ async function start(checkEncryption = true) {
     }
   },{home,data,fake,checkEncryption})
   assert(checked.home && checked.data && checked.agent,'electron-isolation')
-  page = await app.firstWindow({timeout:35000})
-  page.setDefaultTimeout(7000)
-  await page.setViewportSize({width:1440,height:900})
   await page.waitForFunction(() => Boolean(window.api?.rateLimits?.refreshAntigravity),null,{timeout:13000})
   const later = page.getByText('Set up later',{exact:true}).first()
   if (await later.isVisible()) await later.click()

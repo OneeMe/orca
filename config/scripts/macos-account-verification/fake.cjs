@@ -78,7 +78,11 @@ async function main() {
     if (fs.existsSync(hold)) {
       fs.writeFileSync(path.join(root, 'holding'), '')
       const end = Date.now() + 16000
-      while (fs.existsSync(hold) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 90))
+      try {
+        while (fs.existsSync(hold) && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 90))
+      } finally {
+        fs.rmSync(path.join(root,'holding'),{force:true})
+      }
     }
     return console.log(JSON.stringify({status:'SUCCESS',command:{name:'usage',data:{groups:[{
       name:'Gemini 3 Pro', buckets:[
