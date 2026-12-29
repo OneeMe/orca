@@ -81,6 +81,22 @@ private actor CapabilityHandshakeSocket: Socket {
     var reader = stream.makeAsyncIterator()
     #expect(try await reader.next()?["type"].string == "snapshot")
     #expect(try await reader.next()?["type"].string == "end")
+
+    let terminal = try await peer.terminalStream(.object([
+        "terminal": .string("fixture-terminal"),
+        "client": .object(["id": .string("fixture-phone")])
+    ]), executionHost: "runtime:worker")
+    var terminalReader = terminal.makeAsyncIterator()
+    guard case let .rpc(subscribed) = try await terminalReader.next() else {
+        Issue.record("PTY did not receive its subscription acknowledgement")
+        return
+    }
+    #expect(subscribed["streamId"] == .integer(19))
+    guard case let .frame(output) = try await terminalReader.next() else {
+        Issue.record("PTY did not receive the authenticated binary frame")
+        return
+    }
+    #expect(output.opcode == .output && output.payload == Data("中".utf8))
     await peer.disconnect()
 }
 
@@ -143,6 +159,15 @@ private actor LoopbackSocket: Socket {
             try reply(id: request["id"], result: .object(["runtimeId": .string("fixture-host")]), streaming: false)
         case "repo.list":
             try reply(id: request["id"], result: .object(["target": request["executionHost"], "params": request["params"]]), streaming: false)
+        case "terminal.subscribe":
+            guard request["executionHost"].string == "runtime:worker" else {
+                throw OrcaError.malformed("Missing the PTY execution host.")
+            }
+            try reply(id: request["id"], result: .object([
+                "type": .string("subscribed"), "streamId": .integer(19)
+            ]), streaming: true)
+            let header = Data([0x74, 1, 1, 0, 19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            replies.yield(.binary(try server.seal(header + Data("中".utf8), binary: true)))
         case "agentSession.subscribe":
             try reply(id: request["id"], result: .object(["type": .string("snapshot")]), streaming: true)
             try reply(id: request["id"], result: .object(["type": .string("end")]), streaming: true)

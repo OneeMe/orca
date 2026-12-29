@@ -5,10 +5,15 @@ public protocol RPCChannel: Sendable {
     func call(_ method: String, _ params: JSON) async throws -> JSON
     func call(_ method: String, _ params: JSON, executionHost: String) async throws -> JSON
     func subscribe(_ method: String, _ params: JSON) async throws -> AsyncThrowingStream<JSON, Error>
+    func terminalStream(_ params: JSON, executionHost: String?) async throws -> AsyncThrowingStream<PTYWireEvent, Error>
     func disconnect() async
 }
 
 public extension RPCChannel {
+    func terminalStream(_ params: JSON, executionHost: String?) async throws -> AsyncThrowingStream<PTYWireEvent, Error> {
+        throw OrcaError.incompatible("This connection cannot stream an interactive terminal.")
+    }
+
     func call(_ method: String, _ params: JSON, executionHost: String) async throws -> JSON {
         throw OrcaError.incompatible("This connection cannot route to an execution host.")
     }
@@ -18,6 +23,7 @@ public actor RPCConnection: RPCChannel {
     private enum Pending {
         case call(CheckedContinuation<JSON, Error>, deadline: Task<Void, Never>)
         case stream(AsyncThrowingStream<JSON, Error>.Continuation)
+        case terminal(AsyncThrowingStream<PTYWireEvent, Error>.Continuation)
 
         func fail(_ error: any Error) {
             switch self {
@@ -25,6 +31,8 @@ public actor RPCConnection: RPCChannel {
                 deadline.cancel()
                 continuation.resume(throwing: error)
             case let .stream(continuation):
+                continuation.finish(throwing: error)
+            case let .terminal(continuation):
                 continuation.finish(throwing: error)
             }
         }
@@ -34,6 +42,7 @@ public actor RPCConnection: RPCChannel {
     private let credential: DeviceCredential
     private var frames: EncryptedFrames
     private var pending: [String: Pending] = [:]
+    private var terminalStreams: [UInt32: String] = [:]
     private var outgoing: [SocketMessage] = []
     private var reader: Task<Void, Never>?
     private var writer: Task<Void, Never>?
@@ -88,6 +97,21 @@ public actor RPCConnection: RPCChannel {
         return stream
     }
 
+    public func terminalStream(_ params: JSON, executionHost: String?) async throws -> AsyncThrowingStream<PTYWireEvent, Error> {
+        guard !closed, !Task.isCancelled,
+              let terminal = params["terminal"].string, let client = params["client"]["id"].string else {
+            throw OrcaError.disconnected
+        }
+        let id = UUID().uuidString.lowercased()
+        let (stream, continuation) = AsyncThrowingStream<PTYWireEvent, Error>.makeStream(bufferingPolicy: .bufferingOldest(256))
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.endTerminal(id, terminal: terminal, client: client, executionHost: executionHost) }
+        }
+        pending[id] = .terminal(continuation)
+        enqueue(id, "terminal.subscribe", params, executionHost: executionHost)
+        return stream
+    }
+
     public func disconnect() { close(OrcaError.disconnected) }
 
     private func enqueue(_ id: String, _ method: String, _ params: JSON, executionHost: String? = nil) {
@@ -131,7 +155,10 @@ public actor RPCConnection: RPCChannel {
     private func consume(_ message: SocketMessage) throws {
         switch message {
         case let .binary(data):
-            _ = try frames.open(data, binary: true)
+            let plaintext = try frames.open(data, binary: true)
+            guard let sid = PTYFrame.streamID(plaintext), let id = terminalStreams[sid],
+                  case let .terminal(continuation) = pending[id] else { return }
+            if case .dropped = continuation.yield(.frame(try PTYFrame(plaintext))) { throw OrcaError.disconnected }
         case let .text(text):
             if text == #"{"type":"keepalive-ack"}"# { return }
             guard let data = Data(base64Encoded: text), data.base64EncodedString() == text else {
@@ -141,6 +168,7 @@ public actor RPCConnection: RPCChannel {
             guard let id = reply["id"].string, let entry = pending[id] else { return }
             if reply["ok"].bool == false {
                 pending.removeValue(forKey: id)
+                terminalStreams = terminalStreams.filter { $0.value != id }
                 entry.fail(OrcaError.refused(code: reply["error"]["code"].string ?? "rpc_error",
                                              message: reply["error"]["message"].string ?? "The host refused the request."))
                 return
@@ -160,8 +188,31 @@ public actor RPCConnection: RPCChannel {
                     pending.removeValue(forKey: id)
                     continuation.finish()
                 }
+            case let .terminal(continuation):
+                if reply["streaming"].bool == true {
+                    if result["type"].string == "subscribed", let value = result["streamId"].int,
+                       let sid = UInt32(exactly: value), sid != 0 {
+                        guard terminalStreams[sid] == nil || terminalStreams[sid] == id else {
+                            throw OrcaError.malformed("Host reused an active PTY stream ID.")
+                        }
+                        terminalStreams[sid] = id
+                    }
+                    if case .dropped = continuation.yield(.rpc(result)) { throw OrcaError.disconnected }
+                } else {
+                    pending.removeValue(forKey: id)
+                    terminalStreams = terminalStreams.filter { $0.value != id }
+                    continuation.finish()
+                }
             }
         }
+    }
+
+    private func endTerminal(_ id: String, terminal: String, client: String, executionHost: String?) {
+        guard pending.removeValue(forKey: id) != nil, !closed else { return }
+        terminalStreams = terminalStreams.filter { $0.value != id }
+        enqueue(UUID().uuidString.lowercased(), "terminal.unsubscribe", .object([
+            "requestId": .string(id), "subscriptionId": .string(terminal + ":" + client)
+        ]), executionHost: executionHost)
     }
 
     private func expire(_ id: String, error: any Error) {
@@ -189,6 +240,7 @@ public actor RPCConnection: RPCChannel {
         outgoing.removeAll()
         let abandoned = pending
         pending.removeAll()
+        terminalStreams.removeAll()
         for entry in abandoned.values { entry.fail(error) }
     }
 
@@ -221,6 +273,7 @@ public actor LogicalRPC {
 
     public func call(_ method: String, _ params: JSON = .object([:]), mutating: Bool = false,
                      executionHost: String? = nil, generation requiredGeneration: UInt64? = nil) async throws -> JSON {
+        if let requiredGeneration, ready?.generation != requiredGeneration { throw OrcaError.disconnected }
         let (stamp, host) = try await acquire()
         if let requiredGeneration, stamp != requiredGeneration { throw OrcaError.disconnected }
         do {
@@ -244,6 +297,19 @@ public actor LogicalRPC {
             let stream = try await host.channel.subscribe(method, params)
             return (Connection(generation: stamp, path: host.path), stream)
         } catch {
+            await invalidate(stamp)
+            throw error
+        }
+    }
+
+    public func terminalStream(_ params: JSON, executionHost: String?, generation requiredGeneration: UInt64)
+        async throws -> (Connection, AsyncThrowingStream<PTYWireEvent, Error>) {
+        let (stamp, host) = try await acquire()
+        guard stamp == requiredGeneration else { throw OrcaError.disconnected }
+        do {
+            let stream = try await host.channel.terminalStream(params, executionHost: executionHost)
+            return (Connection(generation: stamp, path: host.path), stream)
+        } catch let error as OrcaError where error == .disconnected {
             await invalidate(stamp)
             throw error
         }

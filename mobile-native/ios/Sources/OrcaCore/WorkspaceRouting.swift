@@ -9,6 +9,10 @@ public enum WorkspaceMethod: String, Sendable, CaseIterable {
     case processes = "worktree.ps"
     case worktrees = "worktree.list"
     case tabs = "session.tabs.list", history = "agentSession.history"
+    case terminalList = "terminal.list", terminalCreate = "terminal.create"
+    case terminalSubscribe = "terminal.subscribe", terminalSend = "terminal.send"
+    case terminalInputSession = "terminal.openInputSession", terminalViewport = "terminal.updateViewport"
+    case terminalAck = "terminal.ackOutput", terminalClose = "terminal.close", terminalDisplay = "terminal.setDisplayMode"
     case jiraStatus = "jira.status"
     case gitStatus = "git.status", diff = "git.diff"
     case branchCompare = "git.branchCompare", branchDiff = "git.branchDiff"
@@ -31,7 +35,8 @@ public enum WorkspaceMethod: String, Sendable, CaseIterable {
 
     var mutating: Bool {
         switch self {
-        case .automationCreate, .automationUpdate, .automationDelete, .automationRunNow: true
+        case .automationCreate, .automationUpdate, .automationDelete, .automationRunNow,
+             .terminalCreate, .terminalSend, .terminalClose: true
         default: false
         }
     }
@@ -105,13 +110,20 @@ public struct WorkspaceEndpoint: Sendable {
         let host = try routing.target(for: method, selection: selection)
         let params: JSON = method == .relayHosts ? .null : .object(fields)
         guard let host else { return try await rpc.call(method.rawValue, params, mutating: method.mutating) }
-        let connection = try await rpc.connect()
-        let status = try await HostStatus(rpc.call("status.get", generation: connection.generation))
-        guard status.capabilities.contains(WorkspaceRouting.relayCapability) else {
-            throw OrcaError.incompatible("此连接未声明执行宿主转发。")
-        }
+        let generation = try await verifiedGeneration(on: host)
         return try await rpc.call(method.rawValue, params, mutating: method.mutating,
-                                  executionHost: host, generation: connection.generation)
+                                  executionHost: host, generation: generation)
+    }
+
+    func verifiedGeneration(on executionHost: String?) async throws -> UInt64 {
+        let generation = try await rpc.connect().generation
+        if executionHost != nil {
+            let status = try await HostStatus(rpc.call("status.get", generation: generation))
+            guard status.capabilities.contains(WorkspaceRouting.relayCapability) else {
+                throw OrcaError.incompatible("此连接未声明执行宿主转发。")
+            }
+        }
+        return generation
     }
 
     public func hosts() async throws -> [ExecutionHost] {
