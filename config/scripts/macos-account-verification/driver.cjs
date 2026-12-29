@@ -41,15 +41,24 @@ const getCalls = () => fs.existsSync(callsFile)
     })
   : []
 const email = (who) => who === 'A' ? 'alice@example.invalid' : 'bob@example.invalid'
-function seed(who, unified = false) {
+function stageCredential(who, unified) {
   const claims = {iss:'https://accounts.google.com',sub:'fixture-'+who,email:email(who),email_verified:true}
   const value = JSON.stringify({
     id_token_email:email(who),id_token:'e30.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.fixture',
     unified,auth_method:'consumer',token:{access_token:'fixture-'+who,refresh_token:'fixture-refresh-'+who,expiry:'2030-01-01T00:00:00Z'}
   })
   const encoded = 'go-keyring-base64:' + Buffer.from(value).toString('base64')
-  security('add-generic-password','-U','-A','-s','gemini','-a',unified?'antigravity-unified':'antigravity','-w',encoded,chain)
-  if (unified) fs.writeFileSync(marker,'',{mode:0o600})
+  const account = unified ? 'antigravity-unified' : 'antigravity'
+  const input = 'add-generic-password -U -s "gemini" -a "' + account + '" -w ' + encoded + ' "' + chain + '"\n'
+  const result = spawnSync('/usr/bin/security',['-i'],{input,encoding:'utf8',stdio:['pipe','ignore','ignore'],timeout:8000})
+  assert(result.status === 0, 'seed-keychain-' + who + '-' + (result.status ?? result.error?.code ?? 'unavailable'))
+  const verified = spawnSync('/usr/bin/security',['find-generic-password','-s','gemini','-a',account,'-w',chain],{
+    encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:6000
+  })
+  assert(verified.status === 0 && verified.stdout.trim() === encoded,'seed-keychain-readback-' + who)
+}
+function seed(who) {
+  if (who === 'B') fs.writeFileSync(marker,'',{mode:0o600})
   else fs.rmSync(marker,{force:true})
 }
 function captureDialogCount() {
@@ -95,14 +104,23 @@ async function start(checkEncryption = true) {
 async function stop() {
   if (!app) return
   const running = app
+  let child
+  try { child = running.process() } catch {}
   app = null
   page = null
   await Promise.race([running.close().catch(()=>{}), wait(7000)])
-  if (running.process().exitCode === null && running.process().signalCode === null) running.process().kill('SIGTERM')
+  if (child?.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
 }
 async function rpc(method,params) {
   const answer = await page.evaluate((request) => window.api.runtime.call(request), {method,params})
-  if (!answer.ok) throw safeError(method + ':' + String(answer.error?.code ?? 'rejected').replace(/[^a-z_]/gi,''))
+  if (!answer.ok) {
+    const message=String(answer.error?.message ?? '')
+    const detail=/keychain.*(?:read|access|decode|update|denied|unanswered)/i.test(message) ? ':keychain-access'
+      : /sign in with agy/i.test(message) ? ':fixture-login-not-read'
+        : /snapshot|vault|safe storage/i.test(message) ? ':saved-vault'
+          : /not enabled|disabled/i.test(message) ? ':disabled' : ''
+    throw safeError(method + ':' + String(answer.error?.code ?? 'rejected').replace(/[^a-z_]/gi,'') + detail)
+  }
   return answer.result
 }
 async function refresh() {
@@ -215,6 +233,8 @@ int main(int argc,char **argv) {
   for (const name of ['Orca Dev','Orca','Electron','Chromium']) {
     security('add-generic-password','-U','-A','-s',name+' Safe Storage','-a',name,'-w','fixture-safe-storage',chain)
   }
+  stageCredential('A',false)
+  stageCredential('B',true)
   seed('A')
   fs.writeFileSync(path.join(data,'orca-data.json'),JSON.stringify({
     settings:{agentCliUpdateMode:'off',checkAgentCliUpdates:false,agentCmdOverrides:{antigravity:fake},telemetry:{optedIn:false,installId:'00000000-0000-4000-8000-000000000000',existedBeforeTelemetryRelease:false}},
@@ -224,7 +244,7 @@ int main(int argc,char **argv) {
   execFileSync('/usr/bin/git',['init','-q',project],{stdio:'ignore',timeout:8000})
   execFileSync('/usr/bin/git',['-C',project,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
     'commit','--allow-empty','-qm','Initialize fixture'],{stdio:'ignore',timeout:8000})
-  return {fake:'verified',keychain:'temporary default'}
+  return {fake:'verified',keychain:'temporary default',syntheticSlots:2}
 }
 
 async function main() {

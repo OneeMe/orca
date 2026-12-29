@@ -3,8 +3,8 @@ const path = require('node:path')
 const host = {runtime:'host'}
 const knownUsage = (row) => row && row.status === 'ok' && Number.isFinite(row.session) && Number.isFinite(row.weekly)
 
-async function saved(ctx, who, unified) {
-  ctx.seed(who,unified)
+async function saved(ctx, who) {
+  ctx.seed(who)
   const value = await ctx.rpc('accounts.antigravityAddCurrent',host)
   ctx.assert(value.accounts?.some((account)=>account.email===ctx.email(who)), 'save-'+who+'-missing')
   return value.accounts
@@ -32,10 +32,10 @@ async function vault(ctx) {
   const prepare = await c.record('prepare-saved-accounts', async () => {
     const boot = await c.start()
     c.assert(boot.encryption,'safe-storage-unavailable')
-    await saved(c,'A',false)
+    await saved(c,'A')
     c.assert(fs.existsSync(c.vault),'vault-not-created')
     one = fs.readFileSync(c.vault)
-    await saved(c,'B',false)
+    await saved(c,'B')
     both = fs.readFileSync(c.vault)
     const current = await c.rpc('accounts.antigravityList',host)
     c.assert(current.accounts?.length===2,'two-saved-accounts-unavailable')
@@ -167,8 +167,8 @@ async function launch(c) {
   const boot=await c.record('start-app',c.start)
   if (boot.blocked) return
   const fixture=await c.record('prepare-saved-accounts',async()=>{
-    await saved(c,'A',false)
-    const accounts=await saved(c,'B',true)
+    await saved(c,'A')
+    const accounts=await saved(c,'B')
     c.assert(accounts.length===2,'two-saved-accounts-unavailable')
     const added=await c.rpc('repo.add',{path:c.project,kind:'git',displayName:'Fixture Project'})
     c.assert(added.repo,'fixture-project-not-added')
