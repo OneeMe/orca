@@ -6,7 +6,9 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 | --- | --- |
 | OrcaProtocol | 配对 offer、RPC 数据、mutation fingerprint、journal cursor 和投影。与宿主契约保持相同字段和语义。 |
 | OrcaTransport | WebSocket、E2EE v2、设备证明、Keychain、Relay Director/Cell 及连接代次。crypto primitives 使用 CryptoKit 和 libsodium。 |
-| OrcaCore | 配对生命周期、Bot/Agent/Owner Items 操作。宿主记录为消息、审批和 Items 的事实来源。 |
+| OrcaCore | 配对、Bot/Agent/Owner Items、只读终端 transcript、附件和会话缓存。宿主记录为消息、审批和 Items 的事实来源。 |
+| OrcaMarkdown | 按字节位置给完整块分配稳定 ID，仅重新解析流式尾部。行内 Markdown 由 SwiftUI 的 AttributedString 显示。 |
+| OrcaVisuals | 按设备、宿主、会话和 revision 读取 HTML 与图片。独立 WKWebView 使用非持久化存储、iframe sandbox、CSP、远端资源拦截及隔离内容世界。 |
 | OrcaUI / OrcaApp | SwiftUI 宿主、配对、对话和决策。UIKit 相机桥接归 UI，OrcaApp 仅负责应用入口和 iOS 配置。 |
 | OrcaProbe | 命令行只读联调。支持向本机 listener 发送 hello，或用通过 stdin 提供的一次性测试 offer 读已认证状态。 |
 
@@ -15,12 +17,20 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 | 阶段 | 实施与验收 |
 | --- | --- |
 | M1 协议与对话 / 决策 Spike | 解析 mobile / Relay offer，确认主机指纹，验证 v2 固定公钥与设备证明。建立直连及 Relay 拨号、能力查询、Keychain、代次续订，跑 Bot Home Chat、结构化会话、权限及 Needs you 单选决策。用上游 transcript 向量、加密 RPC fixture、失败的写入回执和只读 runtime 探针验收。 |
-| M2 会话、Markdown、Visuals、附件、多 provider | 对照现有手机能力逐项接入新建/历史/切换、运行状态、工具结果、队列、回退与中断、多组审批和多选/自由文本问答、完整 Items 编辑。把会话/请求读模型从界面移入 Core。原生 Markdown 增量更新；为动态 Visual 新建独立 WebKit 模块，以宿主授权文件名和 revision 读取，非持久化数据、CSP 和窄桥接。附件单独管理上传进度、分段重试和 commit 引用。使用 Codex、Claude 和宿主声明的其他 provider 走完收发、工具、问答和附件。 |
+| M2 会话、Markdown、Visuals、附件、多 provider | 已接入按宿主检测的 provider 新开 Bot 对话、历史页、运行停止和续传、多题问答、Needs you 决策、只读终端 transcript、增量 Markdown、隔离 Visuals 及附件。后续用真实 Codex / Claude / Cursor / Pi 会话、Item 并发变更和长文本流验收。 |
 | M3 Worktree、Git Diff、文件、Automations | Core 加 workspace/execution-host 路由与文件/SCM/automation 服务。区分 Git worktree 与普通目录，支持本地和远端宿主、文件浏览编辑、Git diff 和现有移动端动作，按能力提供自动化管理与历史。用 Git workspace、文件夹 workspace 和经 Desktop 导向远端的组合验收。 |
 | M4 交互 PTY | 独立终端模块适配 subscribe/multiplex 二进制帧、snapshot、resume、输出顺序、viewport 与 input ack。SwiftTerm 先接同一流，保留 xterm.js 适配点和确定性回放。用 vim/tmux、中文输入、横竖屏、重连补偿和键盘/前后端输入归属验收。 |
 | M5 APNs 与恢复 | iOS Push 边界负责通知注册、token 更新和 deep link；Core 根据 host 和 session/Item 身份重新授权并读状态。复用 Push gateway，配置新签名和 APNs topic。补齐 Relay resume 更新、配对落盘恢复与长时间挂起后的回补。以真实 iPhone、LAN/Tailscale/Relay、网络切换、冷启动和权限撤销矩阵验收。 |
 
-官方手机端的完整能力是 v1 发布条件。M1 的限制包括只支持 v2 的 XSalsa20-Poly1305 framing，直接连接只使用配对 offer 地址，Relay 有 invite/resume 拨号与首次凭据提交，持久续期、跨崩溃恢复和已配对端点刷新仍待完成。聊天先显示结构化文本、工具摘要和单选决策，分页、历史缓存、完整 prompt 编辑和 Visuals 等在 M2 交付。APNs 使用临时开发签名之外的发布身份，需 Apple Team、Bundle ID 和可配置的既有 Push 网关。
+官方手机端的完整能力是 v1 发布条件。M1 的限制包括只支持 v2 的 XSalsa20-Poly1305 framing，直接连接只使用配对 offer 地址，Relay 有 invite/resume 拨号与首次凭据提交，持久续期、跨崩溃恢复和已配对端点刷新仍待完成。APNs 使用临时开发签名之外的发布身份，需 Apple Team、Bundle ID 和可配置的既有 Push 网关。
+
+## M2 实现边界
+
+- 会话读取分为结构化 journal 和只读终端 transcript。打开终端 transcript 需要 provider 及 provider session ID。交互式 PTY 输入、窗口尺寸及字节流恢复归 M4。
+- `ConversationStore` 按设备、宿主和会话分目录，原子持久化有上限的 transcript/cursor 和待确认发送。发送先保留 `clientMessageId`，出现未知结果后查询 `sendRecorded`。宿主证实未接收时恢复草稿。历史窗口及工具输出预览受宿主协议限额。
+- 附件使用 `uploadStart/Append/Commit/Abort`，分块最多 384 KiB。连接中断后持同一 `pasteId` 重开，宿主可返还已提交结果。图片随消息传 `image-ref`，其他文件以 Orca 文件引用提交。附件预览分别走 `read` 和有快照的 `readTextChunk`。
+- Visuals 只接收宿主已授权会话的 HTML 文件名。常规预览允许受限内联脚本，带有宿主图片的预览采用静态模式。尺寸消息和打开当前对话内已知的 Visual 是唯一桥接动作。原生代理拒绝其它导航，外部 CDN Visual 需要宿主随附可离线运行的内容。[Apple 的内容世界接口](https://developer.apple.com/documentation/webkit/wkusercontentcontroller) · [iframe 沙盒](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe)
+- M3 先为项目、工作区和执行宿主建立显式作用域，再接 Git、文件与 Automations。用纯文件夹 workspace 和远端宿主核查路由，避免将 Git 状态或宿主路径混到其他会话。
 
 ## 本地验证
 
@@ -28,22 +38,24 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 
 ~~~sh
 ORCA_BACKGROUND_LAUNCH=1 timeout 240 swift test \
-  --package-path mobile-native/ios --scratch-path "$HOME/.cache/orca-native-m1/swift" \
-  --jobs 2 --no-parallel
+  --package-path mobile-native/ios --scratch-path "$HOME/.cache/orca-native-m2/swift" \
+  --jobs 2 -Xswiftc -j2 --no-parallel
 
 ORCA_BACKGROUND_LAUNCH=1 timeout 240 xcodebuild \
   -project mobile-native/ios/OrcaNative.xcodeproj -scheme OrcaNative -configuration Debug \
   -destination 'platform=iOS Simulator,id=0533F8DF-E8F1-4264-9514-CDE37DC83B16' \
-  -derivedDataPath "$HOME/.cache/orca-native-m1/xcode" \
-  -clonedSourcePackagesDirPath "$HOME/.cache/orca-native-m1/xcode-packages" \
-  -scmProvider system -jobs 2 CODE_SIGNING_ALLOWED=NO build
+  -derivedDataPath "$HOME/.cache/orca-native-m2/xcode" \
+  -clonedSourcePackagesDirPath "$HOME/.cache/orca-native-m2/xcode-packages" \
+  -scmProvider system -skipPackageUpdates -jobs 2 OTHER_SWIFT_FLAGS=-j2 CODE_SIGNING_ALLOWED=NO build
 
-ORCA_BACKGROUND_LAUNCH=1 timeout 20 "$HOME/.cache/orca-native-m1/swift/debug/orca-native-probe" \
+ORCA_BACKGROUND_LAUNCH=1 timeout 20 "$HOME/.cache/orca-native-m2/swift/debug/orca-native-probe" \
   --hello-only ws://127.0.0.1:6768
 ~~~
 
 模拟器 ID 来自本机 `xcrun simctl list devices available`。探针 `--status-stdin` 可用于隔离的本机 orcad 及一次性测试 offer。探针不打印 token 并且只调用 `status.get`。
 
-本轮用 Xcode 27.1、Swift 6.4 验证。Swift Testing 的 8 项测试通过；iPhone Duo / iOS 27.1 模拟器构建通过。现有 Desktop listener 返回 v2 ready，隔离的打包 orcad 用一次性 runtime offer 完成 E2EE 鉴权，并读回 514 项能力。手机设备注册、真实 Agent/Item 写入、公网 Relay 和 APNs 留待后续联调。本机调试 Bundle ID 暂用 `dev.onee.orca-native`。
+M2 用 Xcode 27.1 构建 iPhone Duo / iOS 27.1 模拟器通过。首次构建发现 WebKit 返回可选规则列表，添加规则失败保护后复验通过。Swift 测试两次在附件测试的外层字典可选值处编译失败，已补上解包，按仓库规则停止重跑。M2 测试没有进入执行阶段。
+
+M1 的隔离 orcad 探针已完成 E2EE 鉴权并读回 514 项能力。M2 未启动模拟器或连接真实 provider，手机设备注册、真实 Agent/Item 写入、公网 Relay 和 APNs 仍待联调。本机调试 Bundle ID 为 `dev.onee.orca-native`。
 
 协议演进时以仓库中的 [配对 schema](../../src/shared/remote-runtime/pairing/mobile-relay-pairing-offer.ts)、[E2EE 向量](../../src/shared/remote-runtime/e2ee/mobile-e2ee-v2-fixtures.ts)、[RPC 参数](../../src/shared/rpc-contract)、[Agent stream](../../src/shared/agent-session/agent-session-wire.ts) 和 [Relay contract](../../cloud/packages/relay-contract) 为基准。
