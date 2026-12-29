@@ -1,3 +1,4 @@
+import Darwin
 import CoreGraphics
 let result = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
 guard let windows = result as? [[String: Any]] else { exit(2) }

@@ -16,6 +16,7 @@ jobs:
       ORCA_BUILD_OUTPUT_CACHE: '0'
       ORCA_TELEMETRY_DISABLED: '1'
       FIXTURE_vault: SUITE
+      FIXTURE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
     steps:
       - uses: actions/checkout@v6
         with:
