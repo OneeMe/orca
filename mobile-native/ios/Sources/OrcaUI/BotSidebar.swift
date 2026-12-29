@@ -11,6 +11,8 @@ struct BotSidebar: View {
     let hostCount: Int
     let status: LocalizedStringKey
     let connected: Bool
+    let section: WorkspaceSection
+    let chooseSection: (WorkspaceSection) -> Void
     var close: (() -> Void)?
     let showHosts: () -> Void
     let pair: () -> Void
@@ -29,6 +31,23 @@ struct BotSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             tools
+            HStack(spacing: 5) {
+                ForEach(WorkspaceSection.allCases) { item in
+                    Button { chooseSection(item) } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: item.icon)
+                            Text(item.label).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .font(.caption.weight(.medium))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(section == item ? OrcaTheme.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(section == item ? [.isSelected] : [])
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
             if search {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(OrcaTheme.muted)

@@ -18,7 +18,7 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | M1 协议与对话 / 决策 Spike                    | 解析 mobile / Relay offer，确认主机指纹，验证 v2 固定公钥与设备证明。建立直连及 Relay 拨号、能力查询、Keychain、代次续订，跑 Bot Home Chat、结构化会话、权限及 Needs you 单选决策。用上游 transcript 向量、加密 RPC fixture、失败的写入回执和只读 runtime 探针验收。                   |
 | M2 会话、Markdown、Visuals、附件、多 provider | 已接入按宿主检测的 provider 新开 Bot 对话、历史页、运行停止和续传、多题问答、Needs you 决策、只读终端 transcript、增量 Markdown、隔离 Visuals 及附件。后续用真实 Codex / Claude / Cursor / Pi 会话、Item 并发变更和长文本流验收。                                                      |
-| M3 Worktree、Git Diff、文件、Automations      | Core 加 workspace/execution-host 路由与文件/SCM/automation 服务。区分 Git worktree 与普通目录，支持本地和远端宿主、文件浏览编辑、Git diff 和现有移动端动作，按能力提供自动化管理与历史。用 Git workspace、文件夹 workspace 和经 Desktop 导向远端的组合验收。                           |
+| M3 Worktree、Git Diff、文件、Automations      | 已接入独立的执行宿主路由、Git 与文件夹目录、只读文件、工作区 / 分支 / 提交 Diff，以及自有自动化的管理与运行历史。隔离 orcad 验证本地路径，跨宿主转发仍需实机联调。                                                                                                                     |
 | M4 交互 PTY                                   | 独立终端模块适配 subscribe/multiplex 二进制帧、snapshot、resume、输出顺序、viewport 与 input ack。SwiftTerm 先接同一流，保留 xterm.js 适配点和确定性回放。用 vim/tmux、中文输入、横竖屏、重连补偿和键盘/前后端输入归属验收。                                                           |
 | M5 APNs 与恢复                                | iOS Push 边界负责通知注册、token 更新和 deep link；Core 根据 host 和 session/Item 身份重新授权并读状态。复用 Push gateway，配置新签名和 APNs topic。补齐 Relay resume 更新、配对落盘恢复与长时间挂起后的回补。以真实 iPhone、LAN/Tailscale/Relay、网络切换、冷启动和权限撤销矩阵验收。 |
 
@@ -30,7 +30,14 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 - `ConversationStore` 按设备、宿主和会话分目录，原子持久化有上限的 transcript/cursor 和待确认发送。发送先保留 `clientMessageId`，出现未知结果后查询 `sendRecorded`。宿主证实未接收时恢复草稿。历史窗口及工具输出预览受宿主协议限额。
 - 附件使用 `uploadStart/Append/Commit/Abort`，分块最多 384 KiB。连接中断后持同一 `pasteId` 重开，宿主可返还已提交结果。图片随消息传 `image-ref`，其他文件以 Orca 文件引用提交。附件预览分别走 `read` 和有快照的 `readTextChunk`。
 - Visuals 只接收宿主已授权会话的 HTML 文件名。常规预览允许受限内联脚本，带有宿主图片的预览采用静态模式。尺寸消息和打开当前对话内已知的 Visual 是唯一桥接动作。原生代理拒绝其它导航，外部 CDN Visual 需要宿主随附可离线运行的内容。[Apple 的内容世界接口](https://developer.apple.com/documentation/webkit/wkusercontentcontroller) · [iframe 沙盒](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe)
-- M3 先为项目、工作区和执行宿主建立显式作用域，再接 Git、文件与 Automations。用纯文件夹 workspace 和远端宿主核查路由，避免将 Git 状态或宿主路径混到其他会话。
+
+## M3 工作区与执行宿主
+
+- 配对宿主负责 `mobileRelay.hosts.list`。`WorkspaceEndpoint` 只有在配对连接声明 `mobile.desktop-relay.v1` 且目录标记目标 `ready` 时，才为 `runtime:` 宿主添加顶层 `executionHost`。发送前在同一连接代次确认转发能力。执行宿主不可达时保留原目标。没有显式目标的 `default-scope-host` 调用由桌面决定作用域。
+- `WorkspaceCatalog` 合并 `repo.list`、`worktree.ps` 与 `worktree.list`，按宿主和工作区 ID 去重。旧版宿主可能把文件夹注册的主目录回报为 Git，类型需同时查 Repo。Git 视图要求目标宿主声明 `git.history-refs.v1`，比较结果用宿主给出的完整提交 ID 和 merge base。二进制 Diff、服务端限额和本地复杂度上限分别处理。
+- 文件服务只读。目录用 `files.readDir` 的 `after` 与 `limit` 浏览，小文件用 `files.readPreview`，旧宿主可回退 `files.read`。大文本按 48 KiB 页取 `files.readChunk`，核对文件标识、大小及时间戳，最多保留 512 KiB，并处理跨页 UTF-8。纯 SSH 路径和符号链接入口在手机端留为不可打开的条目。
+- 自动化按所选执行宿主读取。现有工作区可设为新自动化的运行目标，名称、指令、Agent 和定时规则可以编辑。已有事件触发规则保留，桌面可调整这些规则。更新、启停、删除和立即运行使用 owner precondition（宿主提供时）。运行历史按预览页读取，`rerun` 与 `cancelRun` 在客户端拒绝。
+- 使用独立 profile 和回环端口启动已安装的 orcad。Swift 客户端以手机 offer 注册并认证，确认协议 v3、两类工作区目录、`session.tabs.list`、文件目录和预览、连续两页大文本读取，以及工作区 / 分支 / 提交三类 Diff。实际创建、编辑、读取、查询历史及删除测试自动化，`runNow` 回执为 `pending`。跨宿主转发与代次失效由线协议和路由测试覆盖，公网 Relay 和真实远端执行宿主尚未联调。
 
 ## 本地验证
 

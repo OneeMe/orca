@@ -14,6 +14,7 @@ struct HostWorkspace: View {
     @State private var route: HostPath?
     @State private var notice: String?
     @State private var layout = SidebarLayout()
+    @State private var section = WorkspaceSection.bots
     @State private var showingHosts = false
     @State private var showingTerminal = false
     @Environment(\.scenePhase) private var scene
@@ -51,10 +52,20 @@ struct HostWorkspace: View {
                 BotSidebar(
                     bots: bots, selected: current?.id, activity: activity,
                     pins: preferences.pins(on: host.id), host: host, hostCount: hosts.count,
-                    status: statusLabel, connected: route != nil,
+                    status: statusLabel, connected: route != nil, section: section,
+                    chooseSection: { next in
+                        section = next
+                        if !wide { toggle(false) }
+                    },
                     close: wide ? { toggle(wide) } : nil, showHosts: { showingHosts = true },
-                    pair: pair, showConversations: { if let bot = current { openConversations = bot.id } },
+                    pair: pair, showConversations: {
+                        if let bot = current {
+                            section = .bots
+                            openConversations = bot.id
+                        }
+                    },
                     choose: { bot in
+                        section = .bots
                         preferences.selected[host.id] = bot.id
                         if !wide { toggle(false) }
                     }, pin: { preferences.togglePin($0.id, on: host.id) }
@@ -64,7 +75,18 @@ struct HostWorkspace: View {
                 .accessibilityHidden(!open)
                 .allowsHitTesting(open)
 
-                conversation(wide: wide, open: open)
+                ZStack {
+                    let showingWorkspace = section != .bots && status != nil
+                    conversation(wide: wide, open: open)
+                        .opacity(showingWorkspace ? 0 : 1)
+                        .accessibilityHidden(showingWorkspace)
+                        .allowsHitTesting(!showingWorkspace)
+                    if section != .bots, let status {
+                        WorkspaceBrowser(section: section, service: service, paired: status, label: host.name,
+                                         openSidebar: wide && open ? nil : { toggle(wide) })
+                            .id(section)
+                    }
+                }
                     .frame(width: wide && open ? width - drawer : width)
                     .background(OrcaTheme.canvas)
                     .clipShape(RoundedRectangle(cornerRadius: !wide && open ? 30 : 0))
