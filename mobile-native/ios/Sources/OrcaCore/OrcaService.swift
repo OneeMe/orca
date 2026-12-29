@@ -20,6 +20,13 @@ public struct Item: Identifiable, Sendable {
     public let title: String
     public let status: String
     public let question: JSON
+    public let images: [ChatAttachment]
+    public let openDecisionIDs: Set<String>?
+    public var allDecisions: [DecisionQuestion] { DecisionQuestion.itemQuestions(question) }
+    public var decisions: [DecisionQuestion] {
+        guard let openDecisionIDs else { return allDecisions }
+        return allDecisions.filter { openDecisionIDs.contains($0.id) }
+    }
 
     init?(_ raw: JSON) {
         guard let id = raw["uid"].string, let title = raw["title"].string,
@@ -28,6 +35,14 @@ public struct Item: Identifiable, Sendable {
         self.title = title
         self.status = status
         self.question = raw["question"]
+        openDecisionIDs = raw["openDecisionIDs"].array.map { Set($0.compactMap(\.string)) }
+        var paths: Set<String> = []
+        let attachmentRows = (raw["question"]["images"].array ?? []) + (raw["eventImages"].array ?? [])
+        images = attachmentRows.compactMap {
+            guard let path = $0["path"].string, paths.insert(path).inserted,
+                  let name = $0["name"].string, let bytes = $0["bytes"].int else { return nil }
+            return ChatAttachment(path: path, name: name, byteLength: bytes, image: true)
+        }
     }
 
     public var quickReplyLabels: [String] {
@@ -87,9 +102,9 @@ public struct OrcaService: Sendable {
                                   session: session, fence: fence, fields: fields, fingerprintFields: digest)
     }
 
-    public func send(session: String, fence: Int?, text: String, operationID: String) async throws {
+    public func send(session: String, fence: Int?, text: String, operationID: String, attachments: [ChatAttachment] = []) async throws {
         _ = try await mutation("agentSession.send", session: session, fence: fence, operationID: operationID,
-                               fields: AgentWire.sendFields(text))
+                               fields: AgentWire.sendFields(text, attachments: attachments))
     }
 
     public enum SendReceipt: Sendable { case recorded, neverAdmitted, unknown }
@@ -170,19 +185,6 @@ public struct OrcaService: Sendable {
                                ])
     }
 
-    public func answerQuestion(session: String, fence: Int?, row: JournalRow, question: String,
-                               choices: [String]) async throws {
-        guard row.isPending, row.body["kind"].string == "question", !choices.isEmpty else {
-            throw OrcaError.malformed("This question is no longer pending.")
-        }
-        _ = try await mutation("agentSession.respondToQuestion", fingerprintMethod: "agentSession.respondTo:question",
-                               session: session, fence: fence, fields: [
-                                "itemId": .string(row.id), "expectedRevision": .integer(row.revision),
-                                "answers": .array([.object(["questionId": .string(question),
-                                                           "optionIds": .array(choices.map(JSON.string))])])
-                               ])
-    }
-
     public func items(bot: String) async throws -> [Item] {
         let reply = try await rpc.call("bots.items.owner.list", .object(["botId": .string(bot), "needsYouOnly": .bool(true)]))
         guard let items = reply["items"].array else { throw OrcaError.malformed("Invalid Bot Items list.") }
@@ -213,7 +215,7 @@ public struct OrcaService: Sendable {
                                .object(["items": .array([.string(id)]), "status": .string(status)]), mutating: true)
     }
 
-    private func mutation(_ method: String, fingerprintMethod: String? = nil, session: String, fence: Int?,
+    func mutation(_ method: String, fingerprintMethod: String? = nil, session: String, fence: Int?,
                           operationID: String = AgentWire.operationID(), fields: [String: JSON],
                           fingerprintFields: [String: JSON]? = nil) async throws -> JSON {
         let params = try AgentWire.mutation(method: fingerprintMethod ?? method, sessionID: session, fence: fence,

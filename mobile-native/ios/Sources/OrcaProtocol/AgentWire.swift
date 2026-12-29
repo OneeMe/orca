@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-public struct JournalCursor: Equatable, Sendable {
+public struct JournalCursor: Codable, Equatable, Sendable {
     public let epoch: String
     public let sequence: Int
 
@@ -46,14 +46,25 @@ public enum AgentWire {
         }
     }
 
-    public static func sendFields(_ text: String) throws -> [String: JSON] {
+    public static func sendFields(_ text: String, attachments: [ChatAttachment] = []) throws -> [String: JSON] {
         let end = text.lastIndex { !$0.isWhitespace }.map { text.index(after: $0) } ?? text.startIndex
-        let body = String(text[..<end])
-        guard !body.isEmpty else { throw OrcaError.malformed("Enter a message first.") }
-        return ["body": .object([
-            "kind": .string("message"), "role": .string("user"),
-            "blocks": .array([.object(["type": .string("text"), "text": .string(body)])])
-        ])]
+        let references = attachments.filter { !$0.image }.map { fileReference($0.path) }.joined(separator: " ")
+        let body = [String(text[..<end]), references].filter { !$0.isEmpty }.joined(separator: "\n")
+        var blocks: [JSON] = []
+        if !body.isEmpty { blocks.append(.object(["type": .string("text"), "text": .string(body)])) }
+        blocks += attachments.filter(\.image).map { .object(["type": .string("image-ref"), "path": .string($0.path)]) }
+        guard !blocks.isEmpty, body.utf8.count <= 512 * 1024,
+              attachments.count <= 20 else { throw OrcaError.malformed("Enter a message within the attachment and text limits.") }
+        return ["body": .object(["kind": .string("message"), "role": .string("user"), "blocks": .array(blocks)])]
+    }
+
+    private static func fileReference(_ path: String) -> String {
+        if !path.contains(where: { $0.isWhitespace || $0 == "@" }), !path.hasPrefix("\""), !path.hasPrefix("'") {
+            return "@" + path
+        }
+        if !path.contains("\"") { return "@\"\(path)\"" }
+        if !path.contains("'") { return "@'\(path)'" }
+        return "@\"" + path.replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     public static func result(_ value: JSON) throws -> JSON {
@@ -65,7 +76,7 @@ public enum AgentWire {
     }
 }
 
-public struct JournalRow: Identifiable, Equatable, Sendable {
+public struct JournalRow: Codable, Identifiable, Equatable, Sendable {
     public let id: String
     public let revision: Int
     public let sequence: Int
@@ -88,13 +99,36 @@ public struct JournalRow: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct JournalProjection: Sendable {
+public struct JournalProjection: Codable, Sendable {
     public enum Outcome: Equatable { case applied, ignored, needsSnapshot }
     public private(set) var cursor: JournalCursor?
     public private(set) var fence: Int?
     public private(set) var requestMarker: JSON?
     public private(set) var authoritativeRequests: [JournalRow]?
+    public private(set) var latestTurn: JSON?
+    public private(set) var earlier: JournalCursor?
     private var rows: [String: JournalRow] = [:]
+
+    public func retained(maxRows: Int, maxBodyBytes: Int) -> Self {
+        var result = self
+        result.rows = [:]
+        result.authoritativeRequests = nil
+        result.requestMarker = nil
+        var bytes = 0
+        for row in items.suffix(maxRows).reversed() {
+            guard let encoded = try? row.body.data(), bytes + encoded.count <= maxBodyBytes else { break }
+            result.rows[row.id] = row
+            bytes += encoded.count
+        }
+        return result
+    }
+
+    public mutating func prependHistory(_ page: JSON, sessionID: String) {
+        guard page["sessionId"].string == sessionID, page["epoch"].string == cursor?.epoch,
+              let history = page["items"].array else { return }
+        for row in history.compactMap(JournalRow.init) where rows[row.id] == nil { rows[row.id] = row }
+        earlier = page["hasOlder"].bool == true ? JournalCursor(page["window"]["nextCursor"]) : nil
+    }
 
     public init() {}
 
@@ -122,6 +156,8 @@ public struct JournalProjection: Sendable {
             requestMarker = nil
             authoritativeRequests = nil
             merge(items)
+            latestTurn = page["latestTurn"]
+            earlier = page["hasOlder"].bool == true ? JournalCursor(page["window"]["oldest"]) : nil
             readMarker(event, page)
         case "batch":
             let batch = event["batch"]
@@ -132,6 +168,7 @@ public struct JournalProjection: Sendable {
             merge(items)
             self.cursor = next
             fence = event["fence"].int ?? fence
+            if let turn = event.object?["latestTurn"] { latestTurn = turn }
             readMarker(event, batch)
         default: return .ignored
         }

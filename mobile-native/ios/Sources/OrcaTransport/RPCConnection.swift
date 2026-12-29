@@ -153,11 +153,15 @@ public actor RPCConnection: RPCChannel {
     }
 
     private func endStream(_ id: String, method: String, params: JSON) {
-        guard pending.removeValue(forKey: id) != nil, !closed,
-              method == "agentSession.subscribe", let session = params["sessionId"].string else { return }
-        enqueue(UUID().uuidString.lowercased(), "agentSession.unsubscribe", .object([
-            "sessionId": .string(session), "subscriptionId": .string(id)
-        ]))
+        guard pending.removeValue(forKey: id) != nil, !closed else { return }
+        let closeID = UUID().uuidString.lowercased()
+        if method == "agentSession.subscribe", let session = params["sessionId"].string {
+            enqueue(closeID, "agentSession.unsubscribe", .object([
+                "sessionId": .string(session), "subscriptionId": .string(id)
+            ]))
+        } else if method == "nativeChat.subscribe", let token = params["subscriptionId"].string {
+            enqueue(closeID, "nativeChat.unsubscribe", .object(["subscriptionId": .string(token)]))
+        }
     }
 
     private func close(_ error: any Error) {

@@ -154,10 +154,14 @@ private struct HostView: View {
                     ProgressView("Connecting…")
                 }
             }
+            Section {
+                NavigationLink("Terminal transcript") { TerminalTranscriptScreen(service: service) }
+                    .disabled(path == nil)
+            }
             Section("Bots") {
                 ForEach(bots) { bot in
                     NavigationLink {
-                        BotChatView(service: service, bot: bot, capabilities: status?.capabilities ?? [])
+                        BotChatView(service: service, host: host, bot: bot, capabilities: status?.capabilities ?? [])
                     } label: {
                         VStack(alignment: .leading) {
                             Text(bot.name)

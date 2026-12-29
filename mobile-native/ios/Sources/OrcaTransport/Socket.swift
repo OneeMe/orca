@@ -92,7 +92,10 @@ public struct DialedHost: Sendable {
 }
 
 public enum HostDialer {
-    public static let clientCapabilities = ["agent-session.current-requests.v1"]
+    public static let clientCapabilities = [
+        "agent-session.current-requests.v1", "agent-session.turn-item.v1",
+        "agent-session.structured.registered-agents.v1"
+    ]
 
     public static func direct(url: URL, publicKey: Data, credential: DeviceCredential) async throws -> DialedHost {
         let socket = WebSocket(url)
