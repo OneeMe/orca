@@ -1,0 +1,64 @@
+name: macOS account verification
+on:
+  push:
+    branches: [mac-account-vault-check]
+permissions:
+  contents: read
+concurrency:
+  group: mac-account-verification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      ORCA_BUILD_OUTPUT_CACHE: '0'
+      ORCA_TELEMETRY_DISABLED: '1'
+      FIXTURE_vault: SUITE
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Stage synthetic driver
+        run: |
+          mkdir -p "$RUNNER_TEMP/account-driver"
+          cp config/scripts/macos-account-verification/* "$RUNNER_TEMP/account-driver/"
+      - name: Install candidate dependencies
+        id: candidate_dependencies
+        uses: ./.github/actions/install-node-dependencies
+        with:
+          native-runtime: electron
+          cache-pnpm-store: 'false'
+          persist-native-cache: 'false'
+      - name: Run candidate desktop
+        run: |
+          if ! pnpm run build:electron-vite --mode e2e > "$RUNNER_TEMP/candidate-build.log" 2>&1; then
+            echo 'MAC_RECEIPT {"build":"candidate","name":"build","blocked":"desktop-build-failed"}'
+            tail -45 "$RUNNER_TEMP/candidate-build.log" | sed "s|$GITHUB_WORKSPACE|<checkout>|g; s|$HOME|<runner-home>|g; s|$RUNNER_TEMP|<runner-temp>|g"
+            exit 1
+          fi
+          node "$RUNNER_TEMP/account-driver/driver.cjs" "$FIXTURE_vault" candidate
+      - name: Check out release
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v6
+        with:
+          ref: baae60bf2c9fa34f072c8b6b7c4863ec8859c8cb
+          persist-credentials: false
+      - name: Install release dependencies
+        if: ${{ !cancelled() }}
+        id: release_dependencies
+        uses: ./.github/actions/install-node-dependencies
+        with:
+          native-runtime: electron
+          cache-pnpm-store: 'false'
+          persist-native-cache: 'false'
+      - name: Run release desktop
+        if: ${{ !cancelled() && steps.release_dependencies.outcome == 'success' }}
+        run: |
+          if ! pnpm run build:electron-vite --mode e2e > "$RUNNER_TEMP/release-build.log" 2>&1; then
+            echo 'MAC_RECEIPT {"build":"release","name":"build","blocked":"desktop-build-failed"}'
+            tail -45 "$RUNNER_TEMP/release-build.log" | sed "s|$GITHUB_WORKSPACE|<checkout>|g; s|$HOME|<runner-home>|g; s|$RUNNER_TEMP|<runner-temp>|g"
+            exit 1
+          fi
+          node "$RUNNER_TEMP/account-driver/driver.cjs" "$FIXTURE_vault" release
