@@ -1,6 +1,7 @@
 import SwiftUI
 import OrcaCore
 import OrcaProtocol
+import OrcaTransport
 
 enum WorkspaceSection: String, CaseIterable, Identifiable {
     case bots, workspaces, automations
@@ -18,6 +19,7 @@ struct WorkspaceBrowser: View {
     let service: OrcaService
     let paired: HostStatus
     let label: String
+    let credential: DeviceCredential
     var openSidebar: (() -> Void)?
     @State private var hosts: [ExecutionHost] = []
     @State private var selectedHost: String?
@@ -30,7 +32,7 @@ struct WorkspaceBrowser: View {
                 if section == .automations {
                     AutomationBrowser(endpoint: endpoint, label: hostLabel)
                 } else {
-                    WorkspaceDirectory(endpoint: endpoint, paired: paired, label: hostLabel)
+                    WorkspaceDirectory(endpoint: endpoint, paired: paired, label: hostLabel, credential: credential)
                 }
             }
             .id(selectedHost)
@@ -83,6 +85,7 @@ struct WorkspaceDirectory: View {
     let endpoint: WorkspaceEndpoint
     let paired: HostStatus
     let label: String
+    let credential: DeviceCredential
     @State private var inventory: WorkspaceCatalog?
     @State private var status: HostStatus?
     @State private var error: String?
@@ -133,7 +136,7 @@ struct WorkspaceDirectory: View {
         let subtitle = [type, item.branch.isEmpty ? nil : item.branch,
                         item.activeAgents > 0 ? String(localized: "\(item.activeAgents) 个活跃 Agent") : nil].compactMap { $0 }.joined(separator: " · ")
         return NavigationLink {
-            WorkspaceDetail(endpoint: endpoint, host: status ?? paired, workspace: item, label: label)
+            WorkspaceDetail(endpoint: endpoint, host: status ?? paired, workspace: item, label: label, credential: credential)
         } label: { WorkspaceRow(title: item.name, subtitle: subtitle, icon: item.kind == .git ? "point.3.connected.trianglepath.dotted" : "folder") }
         .buttonStyle(.plain)
     }
@@ -154,6 +157,7 @@ private struct WorkspaceDetail: View {
     let host: HostStatus
     let workspace: Workspace
     let label: String
+    let credential: DeviceCredential
 
     var body: some View {
         WorkspaceScroll {
@@ -171,6 +175,11 @@ private struct WorkspaceDetail: View {
                     WorkspaceRow(title: String(localized: "Git 变更"), icon: "point.3.connected.trianglepath.dotted")
                 }.buttonStyle(.plain)
             }
+            NavigationLink {
+                WorkspaceTerminals(service: TerminalService(endpoint: endpoint, credential: credential), workspace: workspace)
+            } label: {
+                WorkspaceRow(title: String(localized: "交互式终端"), icon: "terminal")
+            }.buttonStyle(.plain)
             NavigationLink { WorkspaceSessions(endpoint: endpoint, workspace: workspace) } label: {
                 WorkspaceRow(title: String(localized: "关联会话"), icon: "bubble.left.and.bubble.right")
             }.buttonStyle(.plain)

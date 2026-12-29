@@ -9,7 +9,8 @@ let package = Package(
         .executable(name: "orca-native-probe", targets: ["OrcaProbe"])
     ],
     dependencies: [
-        .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.12.0")
+        .package(url: "https://github.com/jedisct1/swift-sodium.git", exact: "0.12.0"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.21.0")
     ],
     targets: [
         .target(name: "OrcaProtocol"),
@@ -19,8 +20,10 @@ let package = Package(
         .target(name: "OrcaCore", dependencies: ["OrcaProtocol", "OrcaTransport"]),
         .target(name: "OrcaMarkdown", dependencies: ["OrcaProtocol"]),
         .target(name: "OrcaVisuals", dependencies: ["OrcaProtocol", "OrcaTransport"]),
-        .target(name: "OrcaUI", dependencies: ["OrcaCore", "OrcaProtocol", "OrcaTransport", "OrcaMarkdown", "OrcaVisuals"]),
+        .target(name: "OrcaTerminal", dependencies: ["OrcaCore", "OrcaProtocol", "SwiftTerm"],
+                resources: [.copy("WebTerminal")]),
+        .target(name: "OrcaUI", dependencies: ["OrcaCore", "OrcaProtocol", "OrcaTransport", "OrcaMarkdown", "OrcaVisuals", "OrcaTerminal"]),
         .executableTarget(name: "OrcaProbe", dependencies: ["OrcaProtocol", "OrcaTransport"]),
-        .testTarget(name: "OrcaNativeTests", dependencies: ["OrcaProtocol", "OrcaTransport", "OrcaCore", "OrcaMarkdown", "OrcaVisuals"])
+        .testTarget(name: "OrcaNativeTests", dependencies: ["OrcaProtocol", "OrcaTransport", "OrcaCore", "OrcaMarkdown", "OrcaVisuals", "OrcaTerminal", "SwiftTerm"])
     ]
 )

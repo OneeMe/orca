@@ -19,14 +19,14 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 | M1 协议与对话 / 决策 Spike                    | 解析 mobile / Relay offer，确认主机指纹，验证 v2 固定公钥与设备证明。建立直连及 Relay 拨号、能力查询、Keychain、代次续订，跑 Bot Home Chat、结构化会话、权限及 Needs you 单选决策。用上游 transcript 向量、加密 RPC fixture、失败的写入回执和只读 runtime 探针验收。                   |
 | M2 会话、Markdown、Visuals、附件、多 provider | 已接入按宿主检测的 provider 新开 Bot 对话、历史页、运行停止和续传、多题问答、Needs you 决策、只读终端 transcript、增量 Markdown、隔离 Visuals 及附件。后续用真实 Codex / Claude / Cursor / Pi 会话、Item 并发变更和长文本流验收。                                                      |
 | M3 Worktree、Git Diff、文件、Automations      | 已接入独立的执行宿主路由、Git 与文件夹目录、只读文件、工作区 / 分支 / 提交 Diff，以及自有自动化的管理与运行历史。隔离 orcad 验证本地路径，跨宿主转发仍需实机联调。                                                                                                                     |
-| M4 交互 PTY                                   | 独立终端模块适配 subscribe/multiplex 二进制帧、snapshot、resume、输出顺序、viewport 与 input ack。SwiftTerm 先接同一流，保留 xterm.js 适配点和确定性回放。用 vim/tmux、中文输入、横竖屏、重连补偿和键盘/前后端输入归属验收。                                                           |
+| M4 交互 PTY                                   | 已接入终端列表、新建、输入回执、窗口尺寸、二进制快照和恢复令牌。SwiftTerm 默认，xterm.js 本地兜底。同一份字节流在两套引擎回放，真实 PTY 已在隔离 orcad 联调。                                                                                                                          |
 | M5 APNs 与恢复                                | iOS Push 边界负责通知注册、token 更新和 deep link；Core 根据 host 和 session/Item 身份重新授权并读状态。复用 Push gateway，配置新签名和 APNs topic。补齐 Relay resume 更新、配对落盘恢复与长时间挂起后的回补。以真实 iPhone、LAN/Tailscale/Relay、网络切换、冷启动和权限撤销矩阵验收。 |
 
 官方手机端的完整能力是 v1 发布条件。M1 的限制包括只支持 v2 的 XSalsa20-Poly1305 framing，直接连接只使用配对 offer 地址，Relay 有 invite/resume 拨号与首次凭据提交，持久续期、跨崩溃恢复和已配对端点刷新仍待完成。APNs 使用临时开发签名之外的发布身份，需 Apple Team、Bundle ID 和可配置的既有 Push 网关。
 
 ## M2 实现边界
 
-- 会话读取分为结构化 journal 和只读终端 transcript。打开终端 transcript 需要 provider 及 provider session ID。交互式 PTY 输入、窗口尺寸及字节流恢复归 M4。
+- 会话读取分为结构化 journal 和只读终端 transcript。打开终端 transcript 需要 provider 及 provider session ID。交互式 PTY 使用 M4 的独立终端页面。
 - `ConversationStore` 按设备、宿主和会话分目录，原子持久化有上限的 transcript/cursor 和待确认发送。发送先保留 `clientMessageId`，出现未知结果后查询 `sendRecorded`。宿主证实未接收时恢复草稿。历史窗口及工具输出预览受宿主协议限额。
 - 附件使用 `uploadStart/Append/Commit/Abort`，分块最多 384 KiB。连接中断后持同一 `pasteId` 重开，宿主可返还已提交结果。图片随消息传 `image-ref`，其他文件以 Orca 文件引用提交。附件预览分别走 `read` 和有快照的 `readTextChunk`。
 - Visuals 只接收宿主已授权会话的 HTML 文件名。常规预览允许受限内联脚本，带有宿主图片的预览采用静态模式。尺寸消息和打开当前对话内已知的 Visual 是唯一桥接动作。原生代理拒绝其它导航，外部 CDN Visual 需要宿主随附可离线运行的内容。[Apple 的内容世界接口](https://developer.apple.com/documentation/webkit/wkusercontentcontroller) · [iframe 沙盒](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe)
@@ -38,6 +38,14 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 - 文件服务只读。目录用 `files.readDir` 的 `after` 与 `limit` 浏览，小文件用 `files.readPreview`，旧宿主可回退 `files.read`。大文本按 48 KiB 页取 `files.readChunk`，核对文件标识、大小及时间戳，最多保留 512 KiB，并处理跨页 UTF-8。纯 SSH 路径和符号链接入口在手机端留为不可打开的条目。
 - 自动化按所选执行宿主读取。现有工作区可设为新自动化的运行目标，名称、指令、Agent 和定时规则可以编辑。已有事件触发规则保留，桌面可调整这些规则。更新、启停、删除和立即运行使用 owner precondition（宿主提供时）。运行历史按预览页读取，`rerun` 与 `cancelRun` 在客户端拒绝。
 - 使用独立 profile 和回环端口启动已安装的 orcad。Swift 客户端以手机 offer 注册并认证，确认协议 v3、两类工作区目录、`session.tabs.list`、文件目录和预览、连续两页大文本读取，以及工作区 / 分支 / 提交三类 Diff。实际创建、编辑、读取、查询历史及删除测试自动化，`runNow` 回执为 `pending`。跨宿主转发与代次失效由线协议和路由测试覆盖，公网 Relay 和真实远端执行宿主尚未联调。
+
+## M4 交互式终端
+
+- `TerminalService` 沿用 M3 的执行宿主路由。终端列表、工作区内新建、窗口尺寸、输入与输出额度各走 phone 允许的 RPC。输入优先用 `terminal.openInputSession` 与 sequenced `terminal.send`，串行检查宿主回执。结果未知时停止后续输入，重连后重新开序列，待确认按键由用户决定是否重输。调整屏幕或键盘时刷新 viewport，点击「适配手机宽度」切到 `auto` 模式，尊重宿主的显示控制权。
+- `RPCConnection` 按加密连接与订阅的 `streamId` 分发 `terminal.subscribe` 二进制帧。页面离开或进入后台时退订，前台用上一条流的令牌及已接收的 UTF-16 单位数恢复。过期令牌、丢帧或宿主无法证明连续时由新快照替换屏幕。重连后的输入和额度回执绑定新连接代次。交互使用单终端流，终端多路复用仍归后续扩展。
+- `OrcaTerminal` 默认使用 SwiftTerm 1.21.0 的 UIKit 视图。菜单可按本机偏好手动切换到随包提供的 xterm.js 5.5.0，继续回放同一批原始字节和窗口尺寸。xterm 使用非持久 WebKit 数据存储、局部资源和 CSP。导航、远程资源、终端请求打开的链接及 OSC 52 读写剪贴板被拦截。显式粘贴由原生按钮触发，两套引擎均处理 bracketed paste 和应用光标模式。
+- `swiftTermAndBundledXtermReplayTheSameByteStream` 把同一组字节和尺寸事件送给 SwiftTerm 与实际随包 xterm.js 的离屏 WebKit，核对 256 色、跨分片 UTF-8、中文双宽单元格、alternate screen、真实 Vim 样本、180 行回滚，以及 32×8 到 42×12 的尺寸变化。两套引擎满足这些断言，SwiftTerm 继续作为默认以保留 UIKit 输入和选择行为。对照覆盖终端状态，像素、真机输入法与性能仍待实机验收。 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) · [xterm.js write](https://xtermjs.org/docs/api/terminal/classes/terminal/#write)
+- 隔离 orcad 实测创建并回读终端列表、二进制快照、序列输入回执、STDOUT、`stty size` 返回实际 29×92。断线后验证了快照回补，也在有基线的终端上实测了令牌续接，只收断线期间缺失的输出。公网 Relay 上的交互时延与切网恢复、tmux、多面板并行和 Duo 键盘实操仍待验收。
 
 ## 本地验证
 

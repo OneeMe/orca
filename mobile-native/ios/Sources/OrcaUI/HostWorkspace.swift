@@ -82,7 +82,7 @@ struct HostWorkspace: View {
                         .accessibilityHidden(showingWorkspace)
                         .allowsHitTesting(!showingWorkspace)
                     if section != .bots, let status {
-                        WorkspaceBrowser(section: section, service: service, paired: status, label: host.name,
+                        WorkspaceBrowser(section: section, service: service, paired: status, label: host.name, credential: host.credential,
                                          openSidebar: wide && open ? nil : { toggle(wide) })
                             .id(section)
                     }
@@ -128,7 +128,10 @@ struct HostWorkspace: View {
         .sheet(isPresented: $showingHosts) { hostsSheet.orcaSheet() }
         .sheet(isPresented: $showingTerminal) {
             NavigationStack {
-                TerminalTranscriptScreen(service: service)
+                WorkspaceTerminals(service: TerminalService(
+                    endpoint: WorkspaceEndpoint(rpc: rpc, routing: WorkspaceRouting(capabilities: status?.capabilities ?? [], hosts: [])),
+                    credential: host.credential
+                ), transcript: service)
                     .toolbar { Button("关闭") { showingTerminal = false } }
             }
             .orcaSheet()

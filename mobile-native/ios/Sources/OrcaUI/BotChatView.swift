@@ -168,7 +168,7 @@ struct BotChatView: View {
                         Button("配对新宿主", systemImage: "plus", action: pairHost)
                     }
                     if let openTerminal {
-                        Button("Terminal transcript", systemImage: "terminal", action: openTerminal)
+                        Button("终端", systemImage: "terminal", action: openTerminal)
                     }
                     if let pin {
                         Button(pinned ? "取消置顶" : "置顶", systemImage: pinned ? "pin.slash" : "pin", action: pin)
