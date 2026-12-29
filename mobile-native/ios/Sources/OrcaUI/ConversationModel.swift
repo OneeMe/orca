@@ -16,6 +16,7 @@ import OrcaTransport
     var connected = false
     var items: [Item] = []
     var draft = ""
+    var quote: String?
     var attachments: [ChatAttachment] = []
     var uploading: String?
     var uploadProgress = 0.0
@@ -161,12 +162,21 @@ import OrcaTransport
 
     func send() async {
         guard let scope, !writing, uploading == nil, connected, pending == nil else { return }
-        let attempt = PendingMessage(text: draft, attachments: attachments)
+        let text: String
+        if let quote {
+            let citation = quote.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n")
+            text = citation + "\n\n" + draft
+        } else {
+            text = draft
+        }
+        let attempt = PendingMessage(text: text, attachments: attachments)
         writing = true
         defer { writing = false }
         do {
             _ = try AgentWire.sendFields(attempt.text, attachments: attempt.attachments)
             try await store.reserve(attempt, in: scope)
+            draft = text
+            quote = nil
             pending = attempt
             try await service.send(session: scope.session, fence: projection.fence, text: attempt.text,
                                    operationID: attempt.id, attachments: attempt.attachments)

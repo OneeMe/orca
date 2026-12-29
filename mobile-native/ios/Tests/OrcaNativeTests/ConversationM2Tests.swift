@@ -171,3 +171,43 @@ private actor VisualPeer: RPCChannel {
 
     func disconnect() {}
 }
+
+@Test func sidebarKeepsLocalPinsAndSelectionScopedToTheirHost() throws {
+    var preferences = SidebarPreferences()
+    preferences.host = "desktop"
+    preferences.selected["desktop"] = "research"
+    preferences.togglePin("research", on: "desktop")
+    preferences.togglePin("shared-id", on: "server")
+    preferences.togglePin("shared-id", on: "desktop")
+    preferences.togglePin("shared-id", on: "desktop")
+
+    let restored = try JSONDecoder().decode(SidebarPreferences.self, from: JSONEncoder().encode(preferences))
+    #expect(restored.host == "desktop")
+    #expect(restored.selected["desktop"] == "research")
+    #expect(restored.selected["server"] == nil)
+    #expect(restored.pins(on: "desktop") == ["research"])
+    #expect(restored.pins(on: "server") == ["shared-id"])
+}
+
+@Test func sidebarSearchRespectsHostActivityAndKeepsDistinctFilters() throws {
+    let research = try #require(Bot(.object(["id": .string("1"), "name": .string("Café Research")])))
+    let review = try #require(Bot(.object(["id": .string("2"), "name": .string("Release Review")])))
+    let activity = BotSidebarActivity(decisions: ["1": 1], unread: ["2": 2])
+    let bots = [research, review]
+
+    #expect(activity.matching(bots, query: " cafe ", filter: .decisions).map(\.id) == ["1"])
+    #expect(activity.matching(bots, query: "cafe", filter: .unread).isEmpty)
+    #expect(activity.matching(bots, query: "", filter: .unread).map(\.id) == ["2"])
+}
+
+@Test func closingTheSplitDoesNotChangeTheFoldedDrawerPreference() {
+    var layout = SidebarLayout()
+    let folded = SidebarLayout.isWide(390)
+    let expanded = SidebarLayout.isWide(620, regular: true)
+    #expect(!layout.isOpen(wide: folded))
+    #expect(layout.isOpen(wide: expanded))
+    layout.toggle(wide: folded)
+    layout.toggle(wide: expanded)
+    #expect(layout.isOpen(wide: folded))
+    #expect(!layout.isOpen(wide: expanded))
+}

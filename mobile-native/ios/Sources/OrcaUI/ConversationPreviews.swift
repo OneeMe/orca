@@ -81,6 +81,8 @@ struct VisualPreview: View {
                     #endif
                 } else { ProgressView() }
             }
+            .padding(12)
+            .background(OrcaTheme.canvas.opacity(0.38))
             .navigationTitle((current ?? reference).title ?? (current ?? reference).file)
             .toolbar {
                 Button("Reload", systemImage: "arrow.clockwise") { loadID = UUID() }
@@ -96,6 +98,7 @@ struct VisualPreview: View {
                 } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }
         }
+        .orcaSheet()
     }
 }
 

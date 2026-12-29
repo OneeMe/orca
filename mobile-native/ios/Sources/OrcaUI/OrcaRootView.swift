@@ -11,39 +11,60 @@ public struct OrcaRootView: View {
     @State private var hosts: [SavedHost] = []
     @State private var showPairing = false
     @State private var error: String?
+    @State private var preferences = SidebarPreferences()
+    @AppStorage("orca.shell.preferences.v1") private var persisted = Data()
     private let store: any CredentialStore
 
     public init(store: any CredentialStore = KeychainCredentialStore()) { self.store = store }
 
     public var body: some View {
-        NavigationStack {
-            List(hosts) { host in
-                NavigationLink {
-                    HostView(host: host)
-                } label: {
-                    Label(host.name, systemImage: "desktopcomputer")
+        Group {
+            if let host = hosts.first(where: { $0.id == preferences.host }) ?? hosts.first {
+                HostWorkspace(host: host, hosts: hosts, preferences: $preferences,
+                              pair: { showPairing = true })
+                    .id(host.id)
+            } else {
+                VStack(spacing: 16) {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .font(.system(size: 40, weight: .light))
+                        .frame(width: 84, height: 84)
+                        .orcaGlass(RoundedRectangle(cornerRadius: 27))
+                    Text("Orca Native").font(.largeTitle.weight(.semibold))
+                    Text("配对 Orca Desktop 或 Orca Server，打开你的 Bot 对话。")
+                        .foregroundStyle(OrcaTheme.muted)
+                        .multilineTextAlignment(.center)
+                    Button("配对宿主", systemImage: "plus") { showPairing = true }
+                        .buttonStyle(.borderedProminent)
                 }
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .overlay {
-                if hosts.isEmpty {
-                    ContentUnavailableView("No paired hosts", systemImage: "desktopcomputer",
-                                           description: Text("Pair with Orca Desktop or an Orca Server."))
-                }
-            }
-            .navigationTitle("Hosts")
-            .toolbar {
-                Button("Pair host", systemImage: "plus") { showPairing = true }
-            }
-            .task { await reload() }
-            .sheet(isPresented: $showPairing, onDismiss: { Task { await reload() } }) {
-                PairingView(pairing: Pairing(store: store))
-            }
-            .alert("Could not load hosts", isPresented: Binding(
-                get: { error != nil }, set: { if !$0 { error = nil } }
-            )) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(error ?? "") }
         }
+        .foregroundStyle(OrcaTheme.ink)
+        .background(OrcaTheme.canvas.ignoresSafeArea())
+        .tint(OrcaTheme.blue)
+        .preferredColorScheme(.dark)
+        .task {
+            if let saved = try? JSONDecoder().decode(SidebarPreferences.self, from: persisted) {
+                preferences = saved
+            }
+            await reload()
+        }
+        .onChange(of: preferences) { _, value in
+            if let encoded = try? JSONEncoder().encode(value) { persisted = encoded }
+        }
+        .sheet(isPresented: $showPairing, onDismiss: { Task { await reload() } }) {
+            PairingView(pairing: Pairing(store: store)) { host in
+                hosts = hosts.filter { $0.id != host.id } + [host]
+                preferences.host = host.id
+            }
+            .orcaSheet()
+        }
+        .alert("Could not load hosts", isPresented: Binding(
+            get: { error != nil }, set: { if !$0 { error = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(error ?? "") }
     }
 
     private func reload() async {
@@ -54,6 +75,7 @@ public struct OrcaRootView: View {
 
 private struct PairingView: View {
     let pairing: Pairing
+    let didPair: (SavedHost) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @FocusState private var codeFocused: Bool
@@ -66,32 +88,47 @@ private struct PairingView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Mobile pairing code") {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Label("Mobile pairing code", systemImage: "link")
+                        .font(.headline)
                     SecureField("Paste a pairing code", text: $code)
                         .focused($codeFocused)
+                        .padding(14)
+                        .orcaGlass(RoundedRectangle(cornerRadius: 14))
                         .disabled(pairingInProgress)
                     #if os(iOS)
                     Button("Scan QR code", systemImage: "qrcode.viewfinder") { scanning = true }
                         .disabled(pairingInProgress)
                     #endif
-                }
-                if let offer {
-                    Section("Confirm host") {
-                        Text(offer.directURL?.host ?? "Orca Relay")
-                        if let fingerprint = offer.fingerprint {
-                            Text(fingerprint).font(.system(.footnote, design: .monospaced))
-                                .accessibilityLabel("Host fingerprint \(fingerprint)")
+
+                    if let offer {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label(offer.directURL?.host ?? "Orca Relay", systemImage: "desktopcomputer")
+                                .font(.headline)
+                            if let fingerprint = offer.fingerprint {
+                                Text(fingerprint).font(.system(.footnote, design: .monospaced))
+                                    .foregroundStyle(OrcaTheme.muted)
+                                    .accessibilityLabel("Host fingerprint \(fingerprint)")
+                            }
+                            Button("Pair this host") { Task { await connect(offer) } }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(pairingInProgress)
                         }
-                        Button("Pair this host") { Task { await connect(offer) } }
-                            .disabled(pairingInProgress)
+                        .orcaCard()
+                    } else {
+                        Button("Review pairing code") { review(code) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(code.isEmpty || pairingInProgress)
                     }
-                } else {
-                    Button("Review pairing code") { review(code) }.disabled(code.isEmpty || pairingInProgress)
+                    if pairingInProgress { ProgressView("Connecting…") }
+                    if let error { Text(error).foregroundStyle(.red) }
                 }
-                if pairingInProgress { ProgressView("Connecting…") }
-                if let error { Text(error).foregroundStyle(.red) }
+                .padding(24)
+                .frame(maxWidth: 520)
+                .frame(maxWidth: .infinity)
             }
+            .background(.clear)
             .navigationTitle("Pair host")
             .toolbar { Button("Cancel", role: .cancel) { dismiss() }.disabled(pairingInProgress) }
             .onChange(of: code) { _, _ in offer = nil }
@@ -125,80 +162,9 @@ private struct PairingView: View {
             #else
             let label = "Orca Native"
             #endif
-            _ = try await pairing.pair(offer, deviceLabel: label)
+            let host = try await pairing.pair(offer, deviceLabel: label)
+            didPair(host)
             dismiss()
         } catch { self.error = error.localizedDescription }
-    }
-}
-
-private struct HostView: View {
-    let host: SavedHost
-    @State private var connection: LogicalRPC
-    @State private var status: HostStatus?
-    @State private var bots: [Bot] = []
-    @State private var path: HostPath?
-    @State private var error: String?
-    @Environment(\.scenePhase) private var phase
-
-    init(host: SavedHost) {
-        self.host = host
-        _connection = State(initialValue: LogicalRPC { try await Pairing.dial(host) })
-    }
-
-    private var service: OrcaService { OrcaService(rpc: connection) }
-
-    var body: some View {
-        List {
-            Section {
-                if let path {
-                    Label(path == .relay ? "Connected via Relay" : "Connected directly", systemImage: "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                } else if let error {
-                    Text(error).foregroundStyle(.red)
-                    Button("Retry") { Task { await load() } }
-                } else {
-                    ProgressView("Connecting…")
-                }
-            }
-            Section {
-                NavigationLink("Terminal transcript") { TerminalTranscriptScreen(service: service) }
-                    .disabled(path == nil)
-            }
-            Section("Bots") {
-                ForEach(bots) { bot in
-                    NavigationLink {
-                        BotChatView(service: service, host: host, bot: bot, capabilities: status?.capabilities ?? [])
-                    } label: {
-                        VStack(alignment: .leading) {
-                            Text(bot.name)
-                            if let provider = bot.provider {
-                                Text(provider).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .disabled(path == nil)
-                }
-                if path != nil, bots.isEmpty { Text("No Bots on this host.").foregroundStyle(.secondary) }
-            }
-        }
-        .navigationTitle(host.name)
-        .task { await load() }
-        .refreshable { await load() }
-        .onChange(of: phase) { _, next in
-            if next == .active { Task { await load() } }
-        }
-    }
-
-    private func load() async {
-        error = nil
-        do {
-            let ready = try await connection.connect()
-            status = try await service.status()
-            bots = try await service.bots()
-            path = ready.path
-        } catch {
-            path = nil
-            self.error = error.localizedDescription
-        }
     }
 }

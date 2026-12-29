@@ -75,7 +75,8 @@ private struct MarkdownBlockView: View, Equatable {
                 ScrollView(.horizontal) { Text(source).font(.system(.callout, design: .monospaced)).textSelection(.enabled) }
             }
             .padding(10)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .background(OrcaTheme.canvas, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(OrcaTheme.border) }
         case let .table(rows):
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
@@ -91,9 +92,16 @@ private struct MarkdownBlockView: View, Equatable {
             }
         case let .visual(reference):
             Button { openVisual(reference) } label: {
-                Label(reference.title ?? reference.file, systemImage: "chart.bar.xaxis")
+                HStack(spacing: 10) {
+                    Label(reference.title ?? reference.file, systemImage: "chart.bar.xaxis")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.caption.weight(.semibold))
+                }
+                .padding(12)
+                .orcaGlass(RoundedRectangle(cornerRadius: 12))
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(.plain)
         case let .truncated(text):
             Text(text).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }
@@ -102,7 +110,10 @@ private struct MarkdownBlockView: View, Equatable {
     private func inline(_ text: String) -> some View {
         let formatted = try? AttributedString(markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible))
-        return Text(formatted ?? AttributedString(text)).textSelection(.enabled)
+        return Text(formatted ?? AttributedString(text))
+            .lineSpacing(4)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 
     private func copy(_ text: String) {
