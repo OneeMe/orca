@@ -3,8 +3,15 @@ import OrcaProtocol
 
 public protocol RPCChannel: Sendable {
     func call(_ method: String, _ params: JSON) async throws -> JSON
+    func call(_ method: String, _ params: JSON, executionHost: String) async throws -> JSON
     func subscribe(_ method: String, _ params: JSON) async throws -> AsyncThrowingStream<JSON, Error>
     func disconnect() async
+}
+
+public extension RPCChannel {
+    func call(_ method: String, _ params: JSON, executionHost: String) async throws -> JSON {
+        throw OrcaError.incompatible("This connection cannot route to an execution host.")
+    }
 }
 
 public actor RPCConnection: RPCChannel {
@@ -39,6 +46,14 @@ public actor RPCConnection: RPCChannel {
     }
 
     public func call(_ method: String, _ params: JSON) async throws -> JSON {
+        try await request(method, params, executionHost: nil)
+    }
+
+    public func call(_ method: String, _ params: JSON, executionHost: String) async throws -> JSON {
+        try await request(method, params, executionHost: executionHost)
+    }
+
+    private func request(_ method: String, _ params: JSON, executionHost: String?) async throws -> JSON {
         guard !closed else { throw OrcaError.disconnected }
         let id = UUID().uuidString.lowercased()
         return try await withTaskCancellationHandler {
@@ -54,7 +69,7 @@ public actor RPCConnection: RPCChannel {
                     } catch {}
                 }
                 pending[id] = .call(continuation, deadline: deadline)
-                enqueue(id, method, params)
+                enqueue(id, method, params, executionHost: executionHost)
             }
         } onCancel: {
             Task { await self.expire(id, error: CancellationError()) }
@@ -75,12 +90,13 @@ public actor RPCConnection: RPCChannel {
 
     public func disconnect() { close(OrcaError.disconnected) }
 
-    private func enqueue(_ id: String, _ method: String, _ params: JSON) {
+    private func enqueue(_ id: String, _ method: String, _ params: JSON, executionHost: String? = nil) {
         do {
             var fields = credential.rpcFields
             fields["id"] = .string(id)
             fields["method"] = .string(method)
             fields["params"] = params
+            if let executionHost { fields["executionHost"] = .string(executionHost) }
             let payload = try JSON.object(fields).data()
             outgoing.append(.text(try frames.seal(payload, binary: false).base64EncodedString()))
         } catch {
@@ -203,9 +219,14 @@ public actor LogicalRPC {
         return Connection(generation: stamp, path: host.path)
     }
 
-    public func call(_ method: String, _ params: JSON = .object([:]), mutating: Bool = false) async throws -> JSON {
+    public func call(_ method: String, _ params: JSON = .object([:]), mutating: Bool = false,
+                     executionHost: String? = nil, generation requiredGeneration: UInt64? = nil) async throws -> JSON {
         let (stamp, host) = try await acquire()
-        do { return try await host.channel.call(method, params) }
+        if let requiredGeneration, stamp != requiredGeneration { throw OrcaError.disconnected }
+        do {
+            if let executionHost { return try await host.channel.call(method, params, executionHost: executionHost) }
+            return try await host.channel.call(method, params)
+        }
         catch let error as OrcaError {
             switch error {
             case .disconnected, .timedOut:

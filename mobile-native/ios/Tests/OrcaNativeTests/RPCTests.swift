@@ -73,6 +73,10 @@ private actor CapabilityHandshakeSocket: Socket {
     let status = try await peer.call("status.get", .object([:]))
     #expect(status["runtimeId"].string == "fixture-host")
 
+    let routed = try await peer.call("repo.list", .object(["deferInlineIcons": .bool(true)]), executionHost: "runtime:worker")
+    #expect(routed["target"] == .string("runtime:worker"))
+    #expect(routed["params"] == .object(["deferInlineIcons": .bool(true)]))
+
     let stream = try await peer.subscribe("agentSession.subscribe", .object(["sessionId": .string("chat")]))
     var reader = stream.makeAsyncIterator()
     #expect(try await reader.next()?["type"].string == "snapshot")
@@ -137,6 +141,8 @@ private actor LoopbackSocket: Socket {
         switch request["method"].string {
         case "status.get":
             try reply(id: request["id"], result: .object(["runtimeId": .string("fixture-host")]), streaming: false)
+        case "repo.list":
+            try reply(id: request["id"], result: .object(["target": request["executionHost"], "params": request["params"]]), streaming: false)
         case "agentSession.subscribe":
             try reply(id: request["id"], result: .object(["type": .string("snapshot")]), streaming: true)
             try reply(id: request["id"], result: .object(["type": .string("end")]), streaming: true)
