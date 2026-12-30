@@ -89,6 +89,13 @@ public struct DialedHost: Sendable {
     public let path: HostPath
     public let relayEndpoint: RelayEndpoint?
     public let transcriptHash: Data
+
+    public init(channel: any RPCChannel, path: HostPath, relayEndpoint: RelayEndpoint?, transcriptHash: Data) {
+        self.channel = channel
+        self.path = path
+        self.relayEndpoint = relayEndpoint
+        self.transcriptHash = transcriptHash
+    }
 }
 
 public enum HostDialer {

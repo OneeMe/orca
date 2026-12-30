@@ -46,10 +46,14 @@ public struct BotSidebarActivity: Equatable, Sendable {
 
 extension OrcaService {
     public func sidebarActivity() async -> BotSidebarActivity {
-        async let listing = try? rpc.call("bots.list")
+        (try? await sidebarActivityChecked()) ?? BotSidebarActivity()
+    }
+
+    public func sidebarActivityChecked() async throws -> BotSidebarActivity {
+        async let listing = rpc.call("bots.list")
         async let unseen = try? rpc.call("bots.upNext.unseen")
-        let (bots, next) = await (listing, unseen)
-        return BotSidebarActivity(decisions: counts(bots?["needsYou"]), unread: counts(next?["unseen"]))
+        let (bots, next) = try await (listing, unseen)
+        return BotSidebarActivity(decisions: counts(bots["needsYou"]), unread: counts(next?["unseen"]))
     }
 
     private func counts(_ value: JSON?) -> [String: Int] {

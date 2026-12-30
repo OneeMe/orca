@@ -5,11 +5,15 @@ public protocol RPCChannel: Sendable {
     func call(_ method: String, _ params: JSON) async throws -> JSON
     func call(_ method: String, _ params: JSON, executionHost: String) async throws -> JSON
     func subscribe(_ method: String, _ params: JSON) async throws -> AsyncThrowingStream<JSON, Error>
+    func subscribe(_ method: String, _ params: JSON, executionHost: String) async throws -> AsyncThrowingStream<JSON, Error>
     func terminalStream(_ params: JSON, executionHost: String?) async throws -> AsyncThrowingStream<PTYWireEvent, Error>
     func disconnect() async
 }
 
 public extension RPCChannel {
+    func subscribe(_ method: String, _ params: JSON, executionHost: String) async throws -> AsyncThrowingStream<JSON, Error> {
+        throw OrcaError.incompatible("This connection cannot subscribe to an execution host.")
+    }
     func terminalStream(_ params: JSON, executionHost: String?) async throws -> AsyncThrowingStream<PTYWireEvent, Error> {
         throw OrcaError.incompatible("This connection cannot stream an interactive terminal.")
     }
@@ -86,14 +90,22 @@ public actor RPCConnection: RPCChannel {
     }
 
     public func subscribe(_ method: String, _ params: JSON) throws -> AsyncThrowingStream<JSON, Error> {
+        try subscribeTo(method, params, executionHost: nil)
+    }
+
+    public func subscribe(_ method: String, _ params: JSON, executionHost: String) async throws -> AsyncThrowingStream<JSON, Error> {
+        try subscribeTo(method, params, executionHost: executionHost)
+    }
+
+    private func subscribeTo(_ method: String, _ params: JSON, executionHost: String?) throws -> AsyncThrowingStream<JSON, Error> {
         guard !closed else { throw OrcaError.disconnected }
         let id = UUID().uuidString.lowercased()
         let (stream, continuation) = AsyncThrowingStream<JSON, Error>.makeStream(bufferingPolicy: .bufferingOldest(128))
         continuation.onTermination = { [weak self] _ in
-            Task { await self?.endStream(id, method: method, params: params) }
+            Task { await self?.endStream(id, method: method, params: params, executionHost: executionHost) }
         }
         pending[id] = .stream(continuation)
-        enqueue(id, method, params)
+        enqueue(id, method, params, executionHost: executionHost)
         return stream
     }
 
@@ -219,15 +231,15 @@ public actor RPCConnection: RPCChannel {
         pending.removeValue(forKey: id)?.fail(error)
     }
 
-    private func endStream(_ id: String, method: String, params: JSON) {
+    private func endStream(_ id: String, method: String, params: JSON, executionHost: String?) {
         guard pending.removeValue(forKey: id) != nil, !closed else { return }
         let closeID = UUID().uuidString.lowercased()
         if method == "agentSession.subscribe", let session = params["sessionId"].string {
             enqueue(closeID, "agentSession.unsubscribe", .object([
                 "sessionId": .string(session), "subscriptionId": .string(id)
-            ]))
+            ]), executionHost: executionHost)
         } else if method == "nativeChat.subscribe", let token = params["subscriptionId"].string {
-            enqueue(closeID, "nativeChat.unsubscribe", .object(["subscriptionId": .string(token)]))
+            enqueue(closeID, "nativeChat.unsubscribe", .object(["subscriptionId": .string(token)]), executionHost: executionHost)
         }
     }
 
@@ -291,10 +303,17 @@ public actor LogicalRPC {
         }
     }
 
-    public func subscribe(_ method: String, _ params: JSON) async throws -> (Connection, AsyncThrowingStream<JSON, Error>) {
+    public func subscribe(_ method: String, _ params: JSON, executionHost: String? = nil,
+                          generation requiredGeneration: UInt64? = nil) async throws -> (Connection, AsyncThrowingStream<JSON, Error>) {
+        if let requiredGeneration, ready?.generation != requiredGeneration { throw OrcaError.disconnected }
         let (stamp, host) = try await acquire()
+        if let requiredGeneration, stamp != requiredGeneration { throw OrcaError.disconnected }
         do {
-            let stream = try await host.channel.subscribe(method, params)
+            let stream = if let executionHost {
+                try await host.channel.subscribe(method, params, executionHost: executionHost)
+            } else {
+                try await host.channel.subscribe(method, params)
+            }
             return (Connection(generation: stamp, path: host.path), stream)
         } catch {
             await invalidate(stamp)

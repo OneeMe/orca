@@ -28,6 +28,7 @@ public struct TerminalRecord: Identifiable, Hashable, Sendable {
     public let workspacePath: String
     public let executionHost: String?
     public let writable: Bool
+    public let paneKey: String?
 
     init?(_ raw: JSON) {
         guard let handle = raw["handle"].string, !handle.isEmpty,
@@ -37,6 +38,8 @@ public struct TerminalRecord: Identifiable, Hashable, Sendable {
         title = raw["paneTitle"].string ?? raw["title"].string ?? "Terminal"
         workspacePath = raw["worktreePath"].string ?? ""
         executionHost = raw["executionHostId"].string
+        if let tab = raw["tabId"].string, let leaf = raw["leafId"].string { paneKey = tab + ":" + leaf }
+        else { paneKey = raw["recordedPaneKey"].string }
         writable = raw["writable"].bool ?? (raw["ptyId"].string != nil)
     }
 }

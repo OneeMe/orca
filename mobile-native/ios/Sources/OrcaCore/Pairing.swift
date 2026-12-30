@@ -7,6 +7,7 @@ public struct HostStatus: Sendable {
     public let runtimeID: String
     public let name: String?
     public let protocolVersion: Int?
+    public let pairedDeviceID: String?
     public let capabilities: Set<String>
 
     public init(_ value: JSON) throws {
@@ -14,6 +15,7 @@ public struct HostStatus: Sendable {
             throw OrcaError.malformed("Host status has no runtime identity.")
         }
         runtimeID = id
+        pairedDeviceID = value["pairedDeviceId"].string
         name = value["machineName"].string
         protocolVersion = value["protocolVersion"].int
         capabilities = Set(value["capabilities"].array?.compactMap(\.string) ?? [])
@@ -21,6 +23,12 @@ public struct HostStatus: Sendable {
             throw OrcaError.incompatible("This Orca host is below the supported protocol version.")
         }
     }
+
+    public func acceptsPairedIdentity(savedRuntime: String, credential: DeviceCredential) -> Bool {
+        if case let .key(deviceID, _) = credential, let pairedDeviceID { return pairedDeviceID == deviceID }
+        return savedRuntime == runtimeID || (pairedDeviceID?.isEmpty == false && credential.isLegacyToken)
+    }
+
 }
 
 public struct Pairing: Sendable {
@@ -41,8 +49,9 @@ public struct Pairing: Sendable {
             let status = try await HostStatus(opening.channel.call("status.get", .object([:])))
             let relayAccess = try await installRelay(offer.relay, on: opening, publicKey: key)
             let credential = try await finalize(ticket, status: status, host: opening, deviceLabel: deviceLabel)
+            let existing = try? await store.hosts().first { $0.publicKey == key }
             let saved = SavedHost(
-                id: status.runtimeID, name: status.name ?? offer.directURL?.host ?? "Orca Host",
+                id: existing?.id ?? status.runtimeID, name: status.name ?? offer.directURL?.host ?? "Orca Host",
                 endpoint: offer.directURL?.absoluteString, publicKey: key, credential: credential, relay: relayAccess
             )
             try await store.save(saved)
@@ -54,9 +63,32 @@ public struct Pairing: Sendable {
         }
     }
 
-    public static func dial(_ host: SavedHost) async throws -> DialedHost {
-        let candidate = try await dial(endpoint: host.endpoint.flatMap(PairingOffer.directURL), relay: host.relay,
-                                       invite: false, publicKey: host.publicKey, credential: host.credential)
+    public static func dial(_ saved: SavedHost, store: (any CredentialStore)? = nil) async throws -> DialedHost {
+        let stored = try? await store?.hosts().first { $0.id == saved.id && $0.credential == saved.credential && $0.publicKey == saved.publicKey }
+        let host = stored ?? saved
+        let endpoint = host.endpoint.flatMap(PairingOffer.directURL)
+        var candidates: [@Sendable () async throws -> DialedHost] = []
+        if let endpoint {
+            candidates.append {
+                let link = try await HostDialer.direct(url: endpoint, publicKey: host.publicKey, credential: host.credential)
+                return try await validate(link, for: host)
+            }
+        }
+        if let relay = host.relay {
+            candidates.append {
+                if endpoint != nil { try await Task.sleep(for: .milliseconds(300)) }
+                let link = try await HostDialer.relay(relay, invite: false, publicKey: host.publicKey, credential: host.credential)
+                return try await validate(link, for: host)
+            }
+        }
+        let candidate = try await HostDialer.race(candidates)
+        if let store, candidate.path == .relay {
+            await rememberEndpoints(candidate, for: host, in: store)
+        }
+        return candidate
+    }
+
+    private static func validate(_ candidate: DialedHost, for host: SavedHost) async throws -> DialedHost {
         do {
             if case .token = host.credential {
                 do {
@@ -66,12 +98,25 @@ public struct Pairing: Sendable {
                 } catch let OrcaError.refused(code, _) where code == "method_not_found" {}
             }
             let status = try await HostStatus(candidate.channel.call("status.get", .object([:])))
-            guard status.runtimeID == host.id else { throw OrcaError.malformed("The paired runtime has changed.") }
+            guard status.acceptsPairedIdentity(savedRuntime: host.id, credential: host.credential) else {
+                throw OrcaError.malformed("The authenticated host did not confirm the paired device.")
+            }
             return candidate
         } catch {
             await candidate.channel.disconnect()
             throw error
         }
+    }
+
+    private static func rememberEndpoints(_ link: DialedHost, for host: SavedHost, in store: any CredentialStore) async {
+        let reply = try? await link.channel.call("pairing.getDirectEndpoints", .object([:]))
+        let direct = reply?["v"].int == 1 ? reply?["endpoints"].array?.prefix(64)
+            .compactMap { $0.string.flatMap(PairingOffer.directURL) }.first?.absoluteString : nil
+        guard !Task.isCancelled, let known = try? await store.hosts().first(where: { $0.id == host.id }), known == host else { return }
+        let relay = host.relay.map { RelayAccess(endpoint: link.relayEndpoint ?? $0.endpoint, token: $0.token) }
+        let refreshed = SavedHost(id: host.id, name: host.name, endpoint: direct ?? host.endpoint,
+                                  publicKey: host.publicKey, credential: host.credential, relay: relay)
+        if refreshed != host { try? await store.save(refreshed) }
     }
 
     private static func dial(endpoint: URL?, relay: RelayAccess?, invite: Bool, publicKey: Data,
@@ -147,5 +192,12 @@ public struct Pairing: Sendable {
 
     private func secureRandom() throws -> Data {
         Data(Curve25519.Signing.PrivateKey().rawRepresentation)
+    }
+}
+
+private extension DeviceCredential {
+    var isLegacyToken: Bool {
+        if case .token = self { return true }
+        return false
     }
 }

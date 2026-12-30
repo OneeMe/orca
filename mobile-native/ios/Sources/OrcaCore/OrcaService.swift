@@ -7,6 +7,14 @@ public struct Bot: Identifiable, Sendable {
     public let name: String
     public let provider: String?
 
+    static let sessionDisplay = Bot(id: "", name: "会话", provider: nil)
+
+    private init(id: String, name: String, provider: String?) {
+        self.id = id
+        self.name = name
+        self.provider = provider
+    }
+
     init?(_ raw: JSON) {
         guard let id = raw["id"].string, let name = raw["name"].string else { return nil }
         self.id = id
