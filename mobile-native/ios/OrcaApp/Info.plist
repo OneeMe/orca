@@ -18,6 +18,23 @@
     <string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>orca</string></array>
+        </dict>
+    </array>
+    <key>UIBackgroundModes</key>
+    <array><string>remote-notification</string></array>
+    <key>OrcaAPNSEnvironment</key>
+    <string>$(ORCA_APNS_ENVIRONMENT)</string>
+    <key>OrcaAPNSTopic</key>
+    <string>$(ORCA_APNS_TOPIC)</string>
+    <key>OrcaPushGateway</key>
+    <string>$(ORCA_PUSH_GATEWAY_URL)</string>
     <key>NSCameraUsageDescription</key>
     <string>Scan an Orca mobile pairing QR code.</string>
     <key>NSLocalNetworkUsageDescription</key>

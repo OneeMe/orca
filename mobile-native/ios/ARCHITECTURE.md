@@ -14,15 +14,15 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 
 ## v1 里程碑
 
-| 阶段                                          | 实施与验收                                                                                                                                                                                                                                                                             |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| M1 协议与对话 / 决策 Spike                    | 解析 mobile / Relay offer，确认主机指纹，验证 v2 固定公钥与设备证明。建立直连及 Relay 拨号、能力查询、Keychain、代次续订，跑 Bot Home Chat、结构化会话、权限及 Needs you 单选决策。用上游 transcript 向量、加密 RPC fixture、失败的写入回执和只读 runtime 探针验收。                   |
-| M2 会话、Markdown、Visuals、附件、多 provider | 已接入按宿主检测的 provider 新开 Bot 对话、历史页、运行停止和续传、多题问答、Needs you 决策、只读终端 transcript、增量 Markdown、隔离 Visuals 及附件。后续用真实 Codex / Claude / Cursor / Pi 会话、Item 并发变更和长文本流验收。                                                      |
-| M3 Worktree、Git Diff、文件、Automations      | 已接入独立的执行宿主路由、Git 与文件夹目录、只读文件、工作区 / 分支 / 提交 Diff，以及自有自动化的管理与运行历史。隔离 orcad 验证本地路径，跨宿主转发仍需实机联调。                                                                                                                     |
-| M4 交互 PTY                                   | 已接入终端列表、新建、输入回执、窗口尺寸、二进制快照和恢复令牌。SwiftTerm 默认，xterm.js 本地兜底。同一份字节流在两套引擎回放，真实 PTY 已在隔离 orcad 联调。                                                                                                                          |
-| M5 APNs 与恢复                                | iOS Push 边界负责通知注册、token 更新和 deep link；Core 根据 host 和 session/Item 身份重新授权并读状态。复用 Push gateway，配置新签名和 APNs topic。补齐 Relay resume 更新、配对落盘恢复与长时间挂起后的回补。以真实 iPhone、LAN/Tailscale/Relay、网络切换、冷启动和权限撤销矩阵验收。 |
+| 阶段                                          | 实施与验收                                                                                                                                                                                                                                                           |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1 协议与对话 / 决策 Spike                    | 解析 mobile / Relay offer，确认主机指纹，验证 v2 固定公钥与设备证明。建立直连及 Relay 拨号、能力查询、Keychain、代次续订，跑 Bot Home Chat、结构化会话、权限及 Needs you 单选决策。用上游 transcript 向量、加密 RPC fixture、失败的写入回执和只读 runtime 探针验收。 |
+| M2 会话、Markdown、Visuals、附件、多 provider | 已接入按宿主检测的 provider 新开 Bot 对话、历史页、运行停止和续传、多题问答、Needs you 决策、只读终端 transcript、增量 Markdown、隔离 Visuals 及附件。后续用真实 Codex / Claude / Cursor / Pi 会话、Item 并发变更和长文本流验收。                                    |
+| M3 Worktree、Git Diff、文件、Automations      | 已接入独立的执行宿主路由、Git 与文件夹目录、只读文件、工作区 / 分支 / 提交 Diff，以及自有自动化的管理与运行历史。隔离 orcad 验证本地路径，跨宿主转发仍需实机联调。                                                                                                   |
+| M4 交互 PTY                                   | 已接入终端列表、新建、输入回执、窗口尺寸、二进制快照和恢复令牌。SwiftTerm 默认，xterm.js 本地兜底。同一份字节流在两套引擎回放，真实 PTY 已在隔离 orcad 联调。                                                                                                        |
+| M5 APNs 与恢复                                | 已接入通知权限、APNs 注册与解绑、通知和 URL 跳转、按宿主恢复和设置页。真机签名、APNs 实际投递、与公网 Relay 的联合验收待补。                                                                                                                                         |
 
-官方手机端的完整能力是 v1 发布条件。M1 的限制包括只支持 v2 的 XSalsa20-Poly1305 framing，直接连接只使用配对 offer 地址，Relay 有 invite/resume 拨号与首次凭据提交，持久续期、跨崩溃恢复和已配对端点刷新仍待完成。APNs 使用临时开发签名之外的发布身份，需 Apple Team、Bundle ID 和可配置的既有 Push 网关。
+M1–M5 的 Native 范围见上表。公网 Relay、长时间挂起及真机 APNs 仍是发布前验收项。当前工程使用调试 Bundle ID `dev.onee.orca-native`。
 
 ## M2 实现边界
 
@@ -46,6 +46,26 @@ SwiftUI 客户端与 Expo 参考实现并行，SwiftPM 包和 App 路径都在�
 - `OrcaTerminal` 默认使用 SwiftTerm 1.21.0 的 UIKit 视图。菜单可按本机偏好手动切换到随包提供的 xterm.js 5.5.0，继续回放同一批原始字节和窗口尺寸。xterm 使用非持久 WebKit 数据存储、局部资源和 CSP。导航、远程资源、终端请求打开的链接及 OSC 52 读写剪贴板被拦截。显式粘贴由原生按钮触发，两套引擎均处理 bracketed paste 和应用光标模式。
 - `swiftTermAndBundledXtermReplayTheSameByteStream` 把同一组字节和尺寸事件送给 SwiftTerm 与实际随包 xterm.js 的离屏 WebKit，核对 256 色、跨分片 UTF-8、中文双宽单元格、alternate screen、真实 Vim 样本、180 行回滚，以及 32×8 到 42×12 的尺寸变化。两套引擎满足这些断言，SwiftTerm 继续作为默认以保留 UIKit 输入和选择行为。对照覆盖终端状态，像素、真机输入法与性能仍待实机验收。 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) · [xterm.js write](https://xtermjs.org/docs/api/terminal/classes/terminal/#write)
 - 隔离 orcad 实测创建并回读终端列表、二进制快照、序列输入回执、STDOUT、`stty size` 返回实际 29×92。断线后验证了快照回补，也在有基线的终端上实测了令牌续接，只收断线期间缺失的输出。公网 Relay 上的交互时延与切网恢复、tmux、多面板并行和 Duo 键盘实操仍待验收。
+
+## M5 推送、路由与恢复
+
+- APNs 权限由设置页按需请求。`OrcaNotificationDelegate` 收集系统 token 和通知点击，内存中的 token 只通过已鉴权的配对宿主 RPC 发送。每个宿主串行处理 `notifications.registerPush` 和 `notifications.unregisterPush`，合并同 token 重复注册。关闭系统权限或 App 内关闭推送时，在宿主可达后解绑。设置页展示在线路径、待决定数、推送状态和终端引擎。
+- 原有 APNs `orca` 载荷以固定公钥指纹识别唯一配对宿主，再用认证 RPC 重新读取 Bot、session、审批、Item 或 PTY。旧式 `paneKey` 带 Chat pane 派生标识、Bot Item 前缀或终端 pane 地址。相同名称的宿主保持独立，重复指纹以及多处匹配均要求明确目标。URL 支持 `orca://bot/<id>`、`orca://session/<id>`、`orca://approval/<id>?session=<id>`、`orca://item/<id>`、`orca://terminal/<handle>`，可用 `host` 和 `executionHost` 限定范围。连接器授权回调和群组专用页面仍沿用已有客户端。
+- 恢复由场景状态和 `NWPathMonitor` 驱动。后台/断网关闭旧连接代次，前台重新竞速直连和 Relay，并在确认设备身份后接受新 runtime ID。Relay 返回的已验证 Cell 和直连地址写回本机凭据。同一配对宿主的视图共享连接，切换宿主不会把旧宿主的结果写进新视图。会话重订阅使用 journal cursor 和 `sendRecorded`，PTY 使用恢复令牌和新代次。待决定角标重读宿主状态。iOS 后台推送用于系统通知和 tray 撤回，App 在下次可运行时恢复同步。
+- M1 配对、扫码和直连/Relay，M2 Bot 对话、结构化会话、Markdown、附件、Visuals、决策和只读 transcript，M3 工作区、Git Diff、文件与 Automations，M4 PTY 和双渲染器，M5 推送、深链、恢复与设置均已接入 Native。M4 的真机输入法及 tmux，M5 的 APNs 真机投递、正式 topic、长时间休眠、公网 Relay、LAN/Tailscale 切网与真实远端宿主仍待外部验收。
+
+### M5 本地验收
+
+- iOS 27.1 的独立 Duo 模拟器使用真实手机配对 offer 连接隔离 `orcad`，冷启动 `orca://session/…` 到结构化会话。重启同端口宿主后，用既有设备身份重新连入，热启动 `orca://bot/…` 到原 Bot。常用 Duo 的已有配对也保留，更新后仍与本机 Desktop `:6768` 建立连接。
+- 隔离 `orcad` 使用独立 profile 和临时 HTTPS 网关，跑通宿主 challenge/session、sandbox 测试 token 的 `registered=true` 回执和解绑回执。真实通知载荷解析和目标匹配使用相同认证读取链路，APNs 网关投递及签名真机留待后验。
+- SwiftPM 38 项测试覆盖推送注册、撤销、token 更新、宿主指纹路由、多宿主、网络/场景切换与旧连接代次。iPhone Duo iOS 27.1 Debug 构建通过。
+
+### 真机签名与 APNs
+
+1. 在 Apple Developer 启用正式 App ID 的 Push Notifications，生成对应环境的 provisioning profile。Xcode Target 填 `DEVELOPMENT_TEAM` 和 `PRODUCT_BUNDLE_IDENTIFIER`。保留 `ORCA_APNS_TOPIC` 默认引用 Bundle ID，或填与 App ID 一致的值。
+2. 真机 Debug 的 `ORCA_APNS_ENTITLEMENT=development`、`ORCA_APNS_ENVIRONMENT=sandbox`。Release 分发的两项均为 `production`。真机签名使用 `OrcaApp/OrcaPush.entitlements`。模拟器继续使用调试 Bundle ID。 [Apple 注册文档](https://developer.apple.com/documentation/usernotifications/registering-your-app-with-apns)
+3. 配对宿主启动环境设 `ORCA_PUSH_GATEWAY_URL`。iOS 同名 build setting 可填实际网关地址用于设置页展示，设备不会自行向网关提交 token。网关配置 `ORCA_PUSH_PUBLIC_URL`、`ORCA_PUSH_APPLE_TEAM_ID`、`ORCA_PUSH_APNS_KEY_ID`、`ORCA_PUSH_APNS_KEY` 和 `ORCA_PUSH_APNS_TOPIC`，由网关保存签名密钥及下发 APNs 通知。 [Push gateway 配置](../../cloud/README.md)
+4. 真机验收时先开启 App 推送并确认宿主已注册，再验证实际投递、点击、通知撤回、换 token、退出权限与跨宿主跳转。通过系统后台启动或通知点击后，复查未确认发送只出现一次，以及原 PTY 能续接。 [Apple 投递文档](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns)
 
 ## 本地验证
 

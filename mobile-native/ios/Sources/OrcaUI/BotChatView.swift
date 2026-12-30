@@ -5,12 +5,16 @@ import OrcaCore
 import OrcaProtocol
 import OrcaTransport
 import OrcaVisuals
+import OrcaTerminal
 #if os(iOS)
 import PhotosUI
 #endif
 
 struct BotChatView: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.orcaRecovery) private var recovery
+    private let approvalTarget: String?
+    @State private var focusedApproval = false
     @State private var model: ConversationModel
     @State private var visual: VisualOpening?
     @State private var attachment: ChatAttachment?
@@ -34,11 +38,12 @@ struct BotChatView: View {
     #endif
 
     init(service: OrcaService, host: SavedHost, bot: Bot, capabilities: Set<String>,
-         session: String? = nil, provider: AgentProvider? = nil,
+         session: String? = nil, provider: AgentProvider? = nil, approvalTarget: String? = nil,
          sidebar: (() -> Void)? = nil, sidebarHasActivity: Bool = false,
          hostActions: (() -> Void)? = nil, pairHost: (() -> Void)? = nil, openTerminal: (() -> Void)? = nil,
          pinned: Bool = false, pin: (() -> Void)? = nil,
          conversationRequest: Bool = false, consumeConversationRequest: @escaping () -> Void = {}) {
+        self.approvalTarget = approvalTarget
         self.sidebar = sidebar
         self.sidebarHasActivity = sidebarHasActivity
         self.hostActions = hostActions
@@ -62,8 +67,8 @@ struct BotChatView: View {
                 showChats = true
                 consumeConversationRequest()
             }
-        .task(id: phase) {
-            if phase == .active { await model.watch() }
+        .task(id: recovery) {
+            if recovery.active { await model.watch() }
             else { await model.suspend() }
         }
         .task(id: requestIdentity) { await model.refreshRequests() }
@@ -222,7 +227,12 @@ struct BotChatView: View {
                         .buttonStyle(.plain)
                     }
                     ForEach(model.projection.pendingRequests) { row in
-                        request(row).orcaCard().id("\(row.id):\(row.revision)")
+                        request(row).orcaCard().id("approval-" + row.id)
+                            .overlay {
+                                if focusedApproval && approvalTarget == row.id {
+                                    RoundedRectangle(cornerRadius: 20).strokeBorder(OrcaTheme.blue)
+                                }
+                            }
                     }
                     if model.projection.earlier != nil {
                         Button("Load earlier messages") {
@@ -249,8 +259,15 @@ struct BotChatView: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .onChange(of: model.projection.pendingRequests.map(\.id), initial: true) { _, ids in
+                guard let approvalTarget, !focusedApproval else { return }
+                guard let match = approvalTarget == "@pending" ? ids.first : ids.first(where: { $0 == approvalTarget }) else { return }
+                focusedApproval = true
+                followsTail = false
+                reader.scrollTo("approval-" + match, anchor: .center)
+            }
             .onChange(of: model.projection.cursor) { _, cursor in
-                if cursor != nil && (followsTail || previousChat != model.sessionID) {
+                if cursor != nil && approvalTarget == nil && (followsTail || previousChat != model.sessionID) {
                     previousChat = model.sessionID
                     reader.scrollTo("transcript-tail", anchor: .bottom)
                 }

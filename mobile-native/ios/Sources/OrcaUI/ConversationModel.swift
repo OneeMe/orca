@@ -25,6 +25,7 @@ import OrcaTransport
     var pending: PendingMessage?
     var restart: JSON?
     var provider: AgentProvider
+    @ObservationIgnored private var watcher = 0
     @ObservationIgnored private var checkpoint: Task<Void, Never>?
     @ObservationIgnored private var upload: Task<Void, Never>?
 
@@ -58,12 +59,14 @@ import OrcaTransport
     }
 
     func watch() async {
+        watcher &+= 1
+        let generationID = watcher
         connected = false
         let homeKey = ConversationScope(host: host, session: "bot-home:" + bot.id)
         if isHome, let cached = try? await store.home(homeKey) { await restore(cached) }
         else if let sessionID { await restore(sessionID) }
         var delay = 1
-        while !Task.isCancelled {
+        while !Task.isCancelled && generationID == watcher {
             var generation: UInt64?
             do {
                 if isHome {
@@ -79,6 +82,7 @@ import OrcaTransport
                 try Task.checkCancellation()
                 for try await event in stream {
                     try Task.checkCancellation()
+                    guard generationID == watcher else { return }
                     if event["type"] == .string("end") { break }
                     switch projection.apply(event, sessionID: sessionID) {
                     case .applied:
@@ -107,10 +111,11 @@ import OrcaTransport
             do { try await Task.sleep(for: .seconds(delay)) } catch { break }
             delay = min(15, delay * 2)
         }
-        connected = false
+        if generationID == watcher { connected = false }
     }
 
     func suspend() async {
+        watcher &+= 1
         connected = false
         checkpoint?.cancel()
         checkpoint = nil
@@ -146,6 +151,7 @@ import OrcaTransport
     }
 
     func refreshItems() async {
+        guard !bot.id.isEmpty else { return }
         do { items = try await service.items(bot: bot.id) }
         catch { if !Task.isCancelled { notice = error.localizedDescription } }
     }

@@ -6,6 +6,7 @@ import UIKit
 
 public struct InteractiveTerminal: View {
     @Environment(\.scenePhase) private var phase
+    @Environment(\.orcaRecovery) private var recovery
     @AppStorage("orca.terminal.renderer") private var engine = TerminalEngine.swiftTerm
     @State private var model: TerminalSessionModel
     @State private var controls = TerminalControls()
@@ -63,8 +64,8 @@ public struct InteractiveTerminal: View {
                 }
             }
         }
-        .task(id: AttachmentKey(online: phase != .background, restart: model.restart)) {
-            if phase != .background { await model.stream() }
+        .task(id: AttachmentKey(online: phase != .background && recovery.active, restart: model.restart, recovery: recovery.revision)) {
+            if phase != .background && recovery.active { await model.stream() }
         }
         .task(id: ResizeKey(grid: model.grid, live: model.live)) { await model.resize() }
     }
@@ -111,6 +112,7 @@ public struct InteractiveTerminal: View {
     private struct AttachmentKey: Equatable {
         let online: Bool
         let restart: Int
+        let recovery: Int
     }
     private struct ResizeKey: Equatable {
         let grid: TerminalGrid

@@ -1,13 +1,15 @@
 import SwiftUI
 import OrcaCore
 import OrcaTransport
+import OrcaTerminal
 
 struct HostWorkspace: View {
     let host: SavedHost
     let hosts: [SavedHost]
     @Binding var preferences: SidebarPreferences
     let pair: () -> Void
-    @State private var rpc: LogicalRPC
+    let rpc: LogicalRPC
+    let settings: () -> Void
     @State private var status: HostStatus?
     @State private var bots: [Bot] = []
     @State private var activity = BotSidebarActivity()
@@ -17,16 +19,19 @@ struct HostWorkspace: View {
     @State private var section = WorkspaceSection.bots
     @State private var showingHosts = false
     @State private var showingTerminal = false
+    @Environment(\.orcaRecovery) private var recovery
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSize
 
-    init(host: SavedHost, hosts: [SavedHost], preferences: Binding<SidebarPreferences>, pair: @escaping () -> Void) {
+    init(host: SavedHost, hosts: [SavedHost], preferences: Binding<SidebarPreferences>, rpc: LogicalRPC,
+         pair: @escaping () -> Void, settings: @escaping () -> Void) {
         self.host = host
         self.hosts = hosts
         _preferences = preferences
         self.pair = pair
-        _rpc = State(initialValue: LogicalRPC { try await Pairing.dial(host) })
+        self.rpc = rpc
+        self.settings = settings
     }
 
     private var service: OrcaService { OrcaService(rpc: rpc) }
@@ -38,7 +43,7 @@ struct HostWorkspace: View {
         switch route {
         case .direct: "直连"
         case .relay: "Relay"
-        case nil: notice == nil ? "正在连接" : "离线"
+        case nil: !recovery.active || notice != nil ? "离线" : "正在连接"
         }
     }
 
@@ -117,14 +122,13 @@ struct HostWorkspace: View {
                 }
             }
         }
-        .task(id: scene) {
-            guard scene == .active else { return }
+        .task(id: recovery) {
+            guard recovery.active else { route = nil; return }
             repeat {
                 await load()
                 try? await Task.sleep(for: .seconds(20))
             } while !Task.isCancelled
         }
-        .onDisappear { Task { await rpc.disconnect() } }
         .sheet(isPresented: $showingHosts) { hostsSheet.orcaSheet() }
         .sheet(isPresented: $showingTerminal) {
             NavigationStack {
@@ -210,6 +214,7 @@ struct HostWorkspace: View {
             .navigationTitle("宿主与连接")
             .toolbar {
                 Button("关闭") { showingHosts = false }
+                Button("设置", systemImage: "gearshape") { showingHosts = false; settings() }
             }
         }
     }
@@ -228,8 +233,7 @@ struct HostWorkspace: View {
             route = connected.path
             bots = listed
             notice = nil
-            let facts = await service.sidebarActivity()
-            if !Task.isCancelled { activity = facts }
+            if let facts = try? await service.sidebarActivityChecked(), !Task.isCancelled { activity = facts }
         } catch {
             guard !Task.isCancelled else { return }
             route = nil
