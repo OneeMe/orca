@@ -231,9 +231,10 @@ private struct AutomationEditor: View {
             }
             .navigationTitle(existing == nil ? "新建自动化" : "编辑自动化")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(busy) }
+                OrcaCloseItem(title: "关闭", disabled: busy) { dismiss() }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") { Task { await save() } }.disabled(busy || uncertain || (existing == nil && target == nil))
+                    Button("保存", systemImage: "checkmark") { Task { await save() } }
+                        .disabled(busy || uncertain || (existing == nil && target == nil))
                 }
             }
             .task {

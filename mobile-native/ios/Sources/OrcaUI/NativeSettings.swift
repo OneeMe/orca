@@ -57,7 +57,7 @@ struct NativeSettings: View {
                 }.orcaCard()
             }
             .navigationTitle("设置")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar { OrcaCloseItem(title: "关闭") { dismiss() } }
         }
     }
 

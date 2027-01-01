@@ -15,13 +15,16 @@ struct HostWorkspace: View {
     @State private var activity = BotSidebarActivity()
     @State private var route: HostPath?
     @State private var notice: String?
-    @State private var layout = SidebarLayout()
+    @State private var columns: NavigationSplitViewVisibility = .all
+    @State private var compactColumn: NavigationSplitViewColumn = .detail
+    @State private var sidebarFrame = CGRect.null
+    @State private var detailFrame = CGRect.null
+    @State private var home: ConversationModel?
+    @State private var showConversations = false
     @State private var section = WorkspaceSection.bots
     @State private var showingHosts = false
     @State private var showingTerminal = false
     @Environment(\.orcaRecovery) private var recovery
-    @Environment(\.scenePhase) private var scene
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSize
 
     init(host: SavedHost, hosts: [SavedHost], preferences: Binding<SidebarPreferences>, rpc: LogicalRPC,
@@ -48,79 +51,38 @@ struct HostWorkspace: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let wide = SidebarLayout.isWide(width, regular: horizontalSize == .regular)
-            let open = layout.isOpen(wide: wide)
-            let drawer = SidebarLayout.width(width, wide: wide)
-            ZStack(alignment: .leading) {
-                BotSidebar(
-                    bots: bots, selected: current?.id, activity: activity,
-                    pins: preferences.pins(on: host.id), host: host, hostCount: hosts.count,
-                    status: statusLabel, connected: route != nil, section: section,
-                    chooseSection: { next in
-                        section = next
-                        if !wide { toggle(false) }
-                    },
-                    close: wide ? { toggle(wide) } : nil, showHosts: { showingHosts = true },
-                    pair: pair, showConversations: {
-                        if let bot = current {
-                            section = .bots
-                            openConversations = bot.id
-                        }
-                    },
-                    choose: { bot in
-                        section = .bots
-                        preferences.selected[host.id] = bot.id
-                        if !wide { toggle(false) }
-                    }, pin: { preferences.togglePin($0.id, on: host.id) }
-                )
-                .frame(width: drawer)
-                .opacity(open ? 1 : 0)
-                .accessibilityHidden(!open)
-                .allowsHitTesting(open)
-
-                ZStack {
-                    let showingWorkspace = section != .bots && status != nil
-                    conversation(wide: wide, open: open)
-                        .opacity(showingWorkspace ? 0 : 1)
-                        .accessibilityHidden(showingWorkspace)
-                        .allowsHitTesting(!showingWorkspace)
-                    if section != .bots, let status {
-                        WorkspaceBrowser(section: section, service: service, paired: status, label: host.name, credential: host.credential,
-                                         openSidebar: wide && open ? nil : { toggle(wide) })
-                            .id(section)
-                    }
-                }
-                    .frame(width: wide && open ? width - drawer : width)
-                    .background(OrcaTheme.canvas)
-                    .clipShape(RoundedRectangle(cornerRadius: !wide && open ? 30 : 0))
-                    .overlay {
-                        if !wide && open {
-                            Button { toggle(false) } label: { Color.black.opacity(0.53) }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("关闭会话侧栏")
-                                .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { value in
-                                    if value.translation.width < -38 { toggle(false) }
-                                })
-                        }
-                    }
-                    .offset(x: open ? drawer : 0)
-            }
-            .frame(width: width, alignment: .leading)
-            .frame(maxHeight: .infinity)
-            .clipped()
-            .overlay(alignment: .leading) {
-                if !wide && !open {
-                    Color.clear.contentShape(Rectangle()).frame(width: 14)
-                        .gesture(DragGesture(minimumDistance: 16).onEnded { value in
-                            if value.translation.width > 42 && abs(value.translation.height) < value.translation.width {
-                                toggle(false)
-                            }
-                        })
-                        .accessibilityHidden(true)
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+            BotSidebar(
+                bots: bots, selected: current?.id, activity: activity,
+                pins: preferences.pins(on: host.id), host: host, hostCount: hosts.count,
+                status: statusLabel, connected: route != nil, section: section,
+                chooseSection: showDetail, showHosts: { showingHosts = true },
+                pair: pair, showConversations: {
+                    showDetail(.bots)
+                    showConversations = true
+                },
+                choose: { bot in
+                    preferences.selected[host.id] = bot.id
+                    updateHome()
+                    showDetail(.bots)
+                }, pin: { preferences.togglePin($0.id, on: host.id) }
+            )
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sidebarFrame = $0 }
+        } detail: {
+            Group {
+                if section != .bots, let status {
+                    WorkspaceBrowser(section: section, service: service, paired: status,
+                                     label: host.name, credential: host.credential)
+                        .id(section)
+                } else {
+                    conversation
                 }
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { detailFrame = $0 }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .sheet(isPresented: $showConversations) {
+            if let home { ConversationList(model: home).orcaSheet() }
         }
         .task(id: recovery) {
             guard recovery.active else { route = nil; return }
@@ -136,28 +98,23 @@ struct HostWorkspace: View {
                     endpoint: WorkspaceEndpoint(rpc: rpc, routing: WorkspaceRouting(capabilities: status?.capabilities ?? [], hosts: [])),
                     credential: host.credential
                 ), transcript: service)
-                    .toolbar { Button("关闭") { showingTerminal = false } }
+                    .toolbar { OrcaCloseItem(title: "关闭") { showingTerminal = false } }
             }
             .orcaSheet()
         }
     }
 
-    @State private var openConversations: String?
-
-    @ViewBuilder private func conversation(wide: Bool, open: Bool) -> some View {
-        if let bot = current, let status {
+    @ViewBuilder private var conversation: some View {
+        if let home {
             BotChatView(
-                service: service, host: host, bot: bot, capabilities: status.capabilities,
-                sidebar: open && wide ? nil : { toggle(wide) },
-                sidebarHasActivity: pending,
+                model: home,
+                sidebarHasActivity: pending && (horizontalSize == .compact || columns == .detailOnly),
                 hostActions: { showingHosts = true }, pairHost: pair,
                 openTerminal: { showingTerminal = true },
-                pinned: preferences.pins(on: host.id).contains(bot.id),
-                pin: { preferences.togglePin(bot.id, on: host.id) },
-                conversationRequest: openConversations == bot.id,
-                consumeConversationRequest: { openConversations = nil }
+                pinned: preferences.pins(on: host.id).contains(home.bot.id),
+                pin: { preferences.togglePin(home.bot.id, on: host.id) }
             )
-            .id(bot.id)
+            .id(home.bot.id)
         } else {
             VStack(spacing: 14) {
                 Label(status == nil ? statusLabel : "没有可用的 Bot", systemImage: "bubble.left")
@@ -168,14 +125,6 @@ struct HostWorkspace: View {
             }
             .padding(28)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topLeading) {
-                if !open {
-                    Button { toggle(wide) } label: { Image(systemName: "sidebar.left").orcaRoundIcon() }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("打开会话侧栏")
-                        .padding(16)
-                }
-            }
         }
     }
 
@@ -213,14 +162,26 @@ struct HostWorkspace: View {
             }
             .navigationTitle("宿主与连接")
             .toolbar {
-                Button("关闭") { showingHosts = false }
-                Button("设置", systemImage: "gearshape") { showingHosts = false; settings() }
+                OrcaCloseItem(title: "关闭") { showingHosts = false }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("设置", systemImage: "gearshape") { showingHosts = false; settings() }
+                }
             }
         }
     }
 
-    private func toggle(_ wide: Bool) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { layout.toggle(wide: wide) }
+    private func showDetail(_ next: WorkspaceSection) {
+        section = next
+        if horizontalSize == .regular && sidebarFrame.intersects(detailFrame) {
+            columns = .detailOnly
+        }
+        compactColumn = .detail
+    }
+
+    private func updateHome() {
+        guard let bot = current, let status else { home = nil; return }
+        guard home?.bot.id != bot.id else { return }
+        home = ConversationModel(service: service, host: host, bot: bot, capabilities: status.capabilities)
     }
 
     private func load() async {
@@ -232,6 +193,7 @@ struct HostWorkspace: View {
             status = latest
             route = connected.path
             bots = listed
+            updateHome()
             notice = nil
             if let facts = try? await service.sidebarActivityChecked(), !Task.isCancelled { activity = facts }
         } catch {

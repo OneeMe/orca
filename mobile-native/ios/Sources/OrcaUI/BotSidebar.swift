@@ -13,7 +13,6 @@ struct BotSidebar: View {
     let connected: Bool
     let section: WorkspaceSection
     let chooseSection: (WorkspaceSection) -> Void
-    var close: (() -> Void)?
     let showHosts: () -> Void
     let pair: () -> Void
     let showConversations: () -> Void
@@ -23,31 +22,16 @@ struct BotSidebar: View {
     @State private var query = ""
     @State private var filter: SidebarFilter = .all
     @FocusState private var searchFocused: Bool
+    @Environment(\.verticalSizeClass) private var verticalSize
 
+    private var compactSearch: Bool { verticalSize == .compact && searchFocused }
     private var visible: [Bot] { activity.matching(bots, query: query, filter: filter) }
     private var decisionCount: Int { bots.filter { activity.decisions[$0.id, default: 0] > 0 }.count }
     private var unreadCount: Int { bots.filter { activity.unread[$0.id, default: 0] > 0 }.count }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            tools
-            HStack(spacing: 5) {
-                ForEach(WorkspaceSection.allCases) { item in
-                    Button { chooseSection(item) } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: item.icon)
-                            Text(item.label).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .font(.caption.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(section == item ? OrcaTheme.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(section == item ? [.isSelected] : [])
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
+        OrcaColumn {
+            if !compactSearch { sections }
             if search {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(OrcaTheme.muted)
@@ -107,7 +91,8 @@ struct BotSidebar: View {
                 .padding(.bottom, 10)
             }
             .scrollDismissesKeyboard(.interactively)
-
+            .clipped()
+        } controls: {
             if filter == .all && (decisionCount > 0 || unreadCount > 0) {
                 Button {
                     filter = decisionCount > 0 ? .decisions : .unread
@@ -119,49 +104,68 @@ struct BotSidebar: View {
                         .padding(.vertical, 9)
                         .foregroundStyle(OrcaTheme.canvas)
                         .background(OrcaTheme.blue, in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
-                .padding(.bottom, 9)
             }
-            footer
+            if !compactSearch { footer }
         }
         .frame(maxHeight: .infinity)
         .background(OrcaTheme.sidebar)
+        .toolbar { tools }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .accessibilityIdentifier("bot-sidebar")
     }
 
-    private var tools: some View {
-        HStack(spacing: 8) {
-            if let close {
-                icon("收起侧栏", symbol: "sidebar.left", action: close)
-                Spacer(minLength: 0)
+    private var sections: some View {
+        HStack(spacing: 5) {
+            ForEach(WorkspaceSection.allCases) { item in
+                Button { chooseSection(item) } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: item.icon)
+                        Text(item.label).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .font(.caption.weight(.medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(section == item ? OrcaTheme.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(section == item ? [.isSelected] : [])
             }
-            icon(search ? "收起搜索" : "搜索 Bot", symbol: search ? "xmark" : "magnifyingglass") {
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+    }
+
+    @ToolbarContentBuilder private var tools: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button(search ? "收起搜索" : "搜索 Bot", systemImage: search ? "xmark" : "magnifyingglass") {
                 search.toggle()
                 searchFocused = search
                 if !search { query = "" }
             }
-            if close == nil { Spacer(minLength: 0) }
-            Menu {
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu("筛选 Bot", systemImage: "line.3.horizontal.decrease") {
                 Picker("筛选 Bot", selection: $filter) {
                     ForEach(SidebarFilter.allCases, id: \.self) { option in
                         Text(label(option)).tag(option)
                     }
                 }
-            } label: { Image(systemName: "line.3.horizontal.decrease").orcaRoundIcon() }
-            .accessibilityLabel("筛选 Bot")
-            Menu {
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Menu("添加", systemImage: "plus") {
                 if selected != nil {
                     Button("新建或切换会话", systemImage: "bubble.left.and.bubble.right", action: showConversations)
                 }
                 Button("配对新宿主", systemImage: "desktopcomputer", action: pair)
-            } label: { Image(systemName: "plus").orcaRoundIcon() }
-            .accessibilityLabel("添加")
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 21)
     }
 
     private func heading(_ title: LocalizedStringKey) -> some View {
@@ -218,33 +222,32 @@ struct BotSidebar: View {
                     }
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("宿主与连接")
-            HStack(spacing: 9) {
+            HStack(spacing: 0) {
                 Button(action: showHosts) {
                     Label("\(hostCount)", systemImage: "desktopcomputer")
                         .font(.caption.weight(.semibold))
+                        .padding(.leading, 10)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("\(hostCount) 台已配对宿主")
                 Button(action: pair) {
                     Image(systemName: "plus").font(.system(size: 13, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("配对宿主")
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 11)
-            .frame(height: 40)
             .orcaGlass(Capsule())
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-    }
-
-    private func icon(_ title: LocalizedStringKey, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).orcaRoundIcon() }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
     }
 
     private func label(_ filter: SidebarFilter) -> LocalizedStringKey {

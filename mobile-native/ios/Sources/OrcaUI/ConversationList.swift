@@ -33,7 +33,7 @@ struct ConversationList: View {
                 }
             }
             .navigationTitle("Conversations")
-            .toolbar { Button("Close") { dismiss() } }
+            .toolbar { OrcaCloseItem(title: "Close") { dismiss() } }
             .navigationDestination(for: Target.self) { target in
                 BotChatView(service: model.service, host: model.host, bot: model.bot, capabilities: model.capabilities,
                             session: target.session, provider: target.provider)
@@ -91,7 +91,7 @@ struct ItemDecisionSheet: View {
                 } else if notice == nil { ProgressView() }
             }
             .navigationTitle(item.title)
-            .toolbar { Button("Close") { dismiss() }.disabled(sending) }
+            .toolbar { OrcaCloseItem(title: "Close", disabled: sending) { dismiss() } }
             .task {
                 do { detail = try await service.itemDetail(item.id) }
                 catch { if !Task.isCancelled { notice = error.localizedDescription } }

@@ -63,25 +63,3 @@ extension OrcaService {
         } ?? [:]
     }
 }
-
-public struct SidebarLayout: Equatable {
-    private var drawerOpen = false
-    private var splitOpen = true
-
-    public init() {}
-
-    public static func isWide(_ width: CGFloat, regular: Bool = false) -> Bool {
-        width >= 690 || (regular && width >= 560)
-    }
-
-    public static func width(_ available: CGFloat, wide: Bool) -> CGFloat {
-        wide ? min(324, available * 0.46) : available * 0.74
-    }
-
-    public func isOpen(wide: Bool) -> Bool { wide ? splitOpen : drawerOpen }
-
-    public mutating func toggle(wide: Bool) {
-        if wide { splitOpen.toggle() }
-        else { drawerOpen.toggle() }
-    }
-}

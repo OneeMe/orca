@@ -20,7 +20,6 @@ struct WorkspaceBrowser: View {
     let paired: HostStatus
     let label: String
     let credential: DeviceCredential
-    var openSidebar: (() -> Void)?
     @State private var hosts: [ExecutionHost] = []
     @State private var selectedHost: String?
     @State private var discoveryError: String?
@@ -57,13 +56,6 @@ struct WorkspaceBrowser: View {
                 .background(OrcaTheme.canvas)
             }
             .navigationTitle(section.label)
-            .toolbar {
-                if let openSidebar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("打开侧栏", systemImage: "sidebar.left", action: openSidebar).labelStyle(.iconOnly)
-                    }
-                }
-            }
         }
         .task(id: retry) {
             do {

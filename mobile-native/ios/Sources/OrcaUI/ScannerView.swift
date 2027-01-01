@@ -20,7 +20,7 @@ struct ScannerView: View {
                 }
             }
             .navigationTitle("Scan pairing QR code")
-            .toolbar { Button("Close") { dismiss() } }
+            .toolbar { OrcaCloseItem(title: "Close") { dismiss() } }
             .task { allowed = await AVCaptureDevice.requestAccess(for: .video) }
         }
     }
@@ -67,9 +67,14 @@ private final class CameraController: UIViewController, AVCaptureMetadataOutputO
             label.textColor = .white
             label.numberOfLines = 0
             label.textAlignment = .center
-            label.frame = view.bounds.insetBy(dx: 24, dy: 24)
-            label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            label.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(label)
+            let margins = view.layoutMarginsGuide
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+                label.trailingAnchor.constraint(equalTo: margins.trailingAnchor),
+                label.centerYAnchor.constraint(equalTo: margins.centerYAnchor)
+            ])
             return
         }
         session.addInput(input)

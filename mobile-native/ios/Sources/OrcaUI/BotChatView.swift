@@ -11,7 +11,7 @@ import PhotosUI
 #endif
 
 struct BotChatView: View {
-    @Environment(\.scenePhase) private var phase
+    @Environment(\.verticalSizeClass) private var verticalSize
     @Environment(\.orcaRecovery) private var recovery
     private let approvalTarget: String?
     @State private var focusedApproval = false
@@ -22,51 +22,58 @@ struct BotChatView: View {
     @State private var importing = false
     @State private var followsTail = true
     @State private var previousChat: String?
-    private let sidebar: (() -> Void)?
     private let sidebarHasActivity: Bool
     private let hostActions: (() -> Void)?
     private let pairHost: (() -> Void)?
     private let openTerminal: (() -> Void)?
     private let pinned: Bool
     private let pin: (() -> Void)?
-    private let conversationRequest: Bool
-    private let consumeConversationRequest: () -> Void
     @State private var showChats = false
+    @FocusState private var composing: Bool
     #if os(iOS)
+    @Environment(\.displayScale) private var displayScale
+    @State private var avatar: Image?
     @State private var photo: PhotosPickerItem?
     @State private var photoPicking = false
     #endif
 
     init(service: OrcaService, host: SavedHost, bot: Bot, capabilities: Set<String>,
-         session: String? = nil, provider: AgentProvider? = nil, approvalTarget: String? = nil,
-         sidebar: (() -> Void)? = nil, sidebarHasActivity: Bool = false,
+         session: String? = nil, provider: AgentProvider? = nil, approvalTarget: String? = nil) {
+        self.init(model: ConversationModel(service: service, host: host, bot: bot,
+                                          capabilities: capabilities, session: session, provider: provider),
+                  approvalTarget: approvalTarget)
+    }
+
+    init(model: ConversationModel, approvalTarget: String? = nil, sidebarHasActivity: Bool = false,
          hostActions: (() -> Void)? = nil, pairHost: (() -> Void)? = nil, openTerminal: (() -> Void)? = nil,
-         pinned: Bool = false, pin: (() -> Void)? = nil,
-         conversationRequest: Bool = false, consumeConversationRequest: @escaping () -> Void = {}) {
+         pinned: Bool = false, pin: (() -> Void)? = nil) {
         self.approvalTarget = approvalTarget
-        self.sidebar = sidebar
         self.sidebarHasActivity = sidebarHasActivity
         self.hostActions = hostActions
         self.pairHost = pairHost
         self.openTerminal = openTerminal
         self.pinned = pinned
         self.pin = pin
-        self.conversationRequest = conversationRequest
-        self.consumeConversationRequest = consumeConversationRequest
-        _model = State(initialValue: ConversationModel(service: service, host: host, bot: bot,
-                                                      capabilities: capabilities, session: session, provider: provider))
+        _model = State(initialValue: model)
     }
 
     var body: some View {
-        transcript
-            .safeAreaInset(edge: .bottom, spacing: 0) { composer }
-            .overlay(alignment: .top) { header }
-            .background(OrcaTheme.canvas)
-            .onChange(of: conversationRequest, initial: true) { _, requested in
-                guard requested else { return }
-                showChats = true
-                consumeConversationRequest()
-            }
+        OrcaColumn {
+            transcript
+        } controls: {
+            composer
+        }
+        .background(OrcaTheme.canvas)
+        .navigationTitle(verticalSize == .compact && composing ? "" : model.bot.name)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: displayScale, initial: true) { _, scale in
+            let renderer = ImageRenderer(content: OrcaAvatar(name: model.bot.name, size: 32))
+            renderer.scale = scale
+            avatar = renderer.uiImage.map { Image(uiImage: $0.withRenderingMode(.alwaysOriginal)) }
+        }
+        #endif
+        .toolbar { chatTools }
         .task(id: recovery) {
             if recovery.active { await model.watch() }
             else { await model.suspend() }
@@ -120,77 +127,64 @@ struct BotChatView: View {
         "\(model.connected):\(model.projection.requestMarker?["version"].string ?? "")"
     }
 
-    private var header: some View {
-        ZStack(alignment: .topTrailing) {
-            Rectangle().fill(.ultraThinMaterial)
-                .overlay(OrcaTheme.canvas.opacity(0.66))
-                .mask(LinearGradient(stops: [.init(color: .black, location: 0),
-                                             .init(color: .black, location: 0.62),
-                                             .init(color: .clear, location: 1)],
-                                     startPoint: .top, endPoint: .bottom))
-                .allowsHitTesting(false)
-            VStack(spacing: 5) {
-                OrcaAvatar(name: model.bot.name, size: 42)
-                Button {
-                    showChats = true
-                } label: {
-                    HStack(spacing: 7) {
-                        Text(model.bot.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
-                            .foregroundStyle(OrcaTheme.muted)
-                    }
-                    .padding(.horizontal, 13)
-                    .frame(height: 31)
-                    .orcaGlass(Capsule())
-                }
-                .frame(maxWidth: 210)
-                .buttonStyle(.plain)
-                .accessibilityLabel("会话 · \(model.bot.name)")
-            }
-            .padding(.horizontal, 60)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 7)
-
-            VStack(spacing: 7) {
-                if let sidebar {
-                    Button(action: sidebar) {
-                        Image(systemName: "sidebar.left").orcaRoundIcon()
-                            .overlay(alignment: .topTrailing) {
-                                if sidebarHasActivity {
-                                    Circle().fill(OrcaTheme.blue).frame(width: 8, height: 8).padding(7)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("打开会话侧栏")
-                }
-                Menu {
-                    Button("会话", systemImage: "bubble.left.and.bubble.right") { showChats = true }
-                    if let hostActions {
-                        Button("宿主与连接", systemImage: "desktopcomputer", action: hostActions)
-                    }
-                    if let pairHost {
-                        Button("配对新宿主", systemImage: "plus", action: pairHost)
-                    }
-                    if let openTerminal {
-                        Button("终端", systemImage: "terminal", action: openTerminal)
-                    }
-                    if let pin {
-                        Button(pinned ? "取消置顶" : "置顶", systemImage: pinned ? "pin.slash" : "pin", action: pin)
-                    }
-                    if model.turnRunning {
-                        Button("发送当前草稿", systemImage: "arrow.up") { Task { await model.send() } }
-                            .disabled(!canSubmit)
-                        Button("停止生成", systemImage: "stop.fill") { Task { await model.stop() } }
-                            .disabled(!model.connected || model.writing)
-                    }
-                } label: { Image(systemName: "ellipsis").orcaRoundIcon() }
-                .accessibilityLabel("更多对话操作")
-            }
-            .padding(.top, 8)
-            .padding(.trailing, 13)
+    @ToolbarContentBuilder private var chatTools: some ToolbarContent {
+        #if os(iOS)
+        if #available(iOS 27.1, *) {
+            ToolbarItem(placement: .primaryAction) { conversationButton }
+                .visibilityPriority(.high)
+            ToolbarOverflowMenu { actions }
+        } else {
+            standardTools
         }
-        .frame(height: 117, alignment: .top)
+        #else
+        standardTools
+        #endif
+    }
+
+    @ToolbarContentBuilder private var standardTools: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) { conversationButton }
+        ToolbarItem(placement: .primaryAction) {
+            Menu("更多对话操作", systemImage: "ellipsis") { actions }
+        }
+    }
+
+    private var conversationButton: some View {
+        Button { showChats = true } label: {
+            Label {
+                Text("会话 · \(model.bot.name)")
+            } icon: {
+                #if os(iOS)
+                avatar ?? Image(systemName: "bubble.left.and.bubble.right")
+                #else
+                Image(systemName: "bubble.left.and.bubble.right")
+                #endif
+            }
+        }
+        .labelStyle(.iconOnly)
+        .badge(sidebarHasActivity ? Text("•") : nil)
+        .accessibilityLabel("会话 · \(model.bot.name)")
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button("会话", systemImage: "bubble.left.and.bubble.right") { showChats = true }
+        if let hostActions {
+            Button("宿主与连接", systemImage: "desktopcomputer", action: hostActions)
+        }
+        if let pairHost {
+            Button("配对新宿主", systemImage: "plus", action: pairHost)
+        }
+        if let openTerminal {
+            Button("终端", systemImage: "terminal", action: openTerminal)
+        }
+        if let pin {
+            Button(pinned ? "取消置顶" : "置顶", systemImage: pinned ? "pin.slash" : "pin", action: pin)
+        }
+        if model.turnRunning {
+            Button("发送当前草稿", systemImage: "arrow.up") { Task { await model.send() } }
+                .disabled(!canSubmit)
+            Button("停止生成", systemImage: "stop.fill") { Task { await model.stop() } }
+                .disabled(!model.connected || model.writing)
+        }
     }
 
     private var transcript: some View {
@@ -252,13 +246,14 @@ struct BotChatView: View {
                         .onDisappear { followsTail = false }
                         .accessibilityHidden(true)
                 }
-                .padding(.top, 110)
+                .padding(.top, 10)
                 .padding(.horizontal, 15)
                 .padding(.bottom, 10)
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.projection.pendingRequests.map(\.id), initial: true) { _, ids in
                 guard let approvalTarget, !focusedApproval else { return }
                 guard let match = approvalTarget == "@pending" ? ids.first : ids.first(where: { $0 == approvalTarget }) else { return }
@@ -312,14 +307,24 @@ struct BotChatView: View {
                         Button("Cancel upload", systemImage: "xmark.circle") { model.cancelUpload() }.labelStyle(.iconOnly)
                     }
                 }
-                if let quote = model.quote {
-                    contextChip("引用", icon: "quote.opening", text: quote) { model.quote = nil }
-                }
-                ForEach(model.attachments) { file in
-                    contextChip(file.name, icon: file.image ? "photo" : "paperclip", text: nil,
-                                open: { attachment = file }) {
-                        model.attachments.removeAll { $0.id == file.id }
+                if model.quote != nil || !model.attachments.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 7) {
+                            if let quote = model.quote {
+                                contextChip("引用", icon: "quote.opening", text: quote) { model.quote = nil }
+                            }
+                            ForEach(model.attachments) { file in
+                                contextChip(file.name, icon: file.image ? "photo" : "paperclip", text: nil,
+                                            open: { attachment = file }) {
+                                    model.attachments.removeAll { $0.id == file.id }
+                                }
+                            }
+                        }
+                        .scrollTargetLayout()
                     }
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     if model.capabilities.contains("agent-session.attachments.phone.v1") {
@@ -336,7 +341,8 @@ struct BotChatView: View {
                         .disabled(!canAttach)
                     }
                     TextField("向 \(model.bot.name) 提问", text: $model.draft, axis: .vertical)
-                        .font(.body).lineLimit(1...5)
+                        .focused($composing)
+                        .font(.body).lineLimit(1...(verticalSize == .compact ? 2 : 5))
                         .padding(.vertical, 5)
                         .disabled(model.pending != nil || model.writing)
                 }
@@ -366,11 +372,7 @@ struct BotChatView: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(alignment: .bottom) {
-            LinearGradient(colors: [OrcaTheme.canvas.opacity(0), OrcaTheme.canvas],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .bottom)
-        }
+        .background(OrcaTheme.canvas)
     }
 
     private var canAct: Bool {
@@ -388,7 +390,8 @@ struct BotChatView: View {
 
     private func contextChip(_ name: String, icon: String, text: String?, open: (() -> Void)? = nil,
                              remove: @escaping () -> Void) -> some View {
-        HStack(spacing: 8) {
+        let count = model.attachments.count + (model.quote == nil ? 0 : 1)
+        return HStack(spacing: 8) {
             if let text {
                 Label(text, systemImage: icon).lineLimit(1)
             } else if let open {
@@ -405,6 +408,7 @@ struct BotChatView: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .background(OrcaTheme.canvas.opacity(0.55), in: Capsule())
+        .containerRelativeFrame(.horizontal, count: 5, span: count > 1 ? 4 : 5, spacing: 7)
     }
 
     @ViewBuilder private func request(_ row: JournalRow) -> some View {

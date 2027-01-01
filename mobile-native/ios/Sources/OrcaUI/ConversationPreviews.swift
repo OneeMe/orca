@@ -29,7 +29,7 @@ struct AttachmentPreview: View {
             }
             .padding()
             .navigationTitle(file.name)
-            .toolbar { Button("Close") { dismiss() } }
+            .toolbar { OrcaCloseItem(title: "Close") { dismiss() } }
             .task {
                 do {
                     if file.image { bytes = try await client.image(file.path) }
@@ -85,8 +85,10 @@ struct VisualPreview: View {
             .background(OrcaTheme.canvas.opacity(0.38))
             .navigationTitle((current ?? reference).title ?? (current ?? reference).file)
             .toolbar {
-                Button("Reload", systemImage: "arrow.clockwise") { loadID = UUID() }
-                Button("Close") { dismiss() }
+                OrcaCloseItem(title: "Close") { dismiss() }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Reload", systemImage: "arrow.clockwise") { loadID = UUID() }
+                }
             }
             .task(id: loadID) {
                 error = nil

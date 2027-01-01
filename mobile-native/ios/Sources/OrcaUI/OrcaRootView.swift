@@ -347,7 +347,7 @@ private struct PairingView: View {
             }
             .background(.clear)
             .navigationTitle("Pair host")
-            .toolbar { Button("Cancel", role: .cancel) { dismiss() }.disabled(pairingInProgress) }
+            .toolbar { OrcaCloseItem(title: "Cancel", disabled: pairingInProgress) { dismiss() } }
             .onChange(of: code) { _, _ in offer = nil }
             .interactiveDismissDisabled(pairingInProgress)
             #if os(iOS)

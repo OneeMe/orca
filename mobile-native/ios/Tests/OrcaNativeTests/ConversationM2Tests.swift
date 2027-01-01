@@ -199,15 +199,3 @@ private actor VisualPeer: RPCChannel {
     #expect(activity.matching(bots, query: "cafe", filter: .unread).isEmpty)
     #expect(activity.matching(bots, query: "", filter: .unread).map(\.id) == ["2"])
 }
-
-@Test func closingTheSplitDoesNotChangeTheFoldedDrawerPreference() {
-    var layout = SidebarLayout()
-    let folded = SidebarLayout.isWide(390)
-    let expanded = SidebarLayout.isWide(620, regular: true)
-    #expect(!layout.isOpen(wide: folded))
-    #expect(layout.isOpen(wide: expanded))
-    layout.toggle(wide: folded)
-    layout.toggle(wide: expanded)
-    #expect(layout.isOpen(wide: folded))
-    #expect(!layout.isOpen(wide: expanded))
-}

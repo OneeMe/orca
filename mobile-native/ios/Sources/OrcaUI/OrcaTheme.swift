@@ -34,13 +34,18 @@ extension View {
                 .overlay(OrcaTheme.canvas.opacity(0.72))
         }
     }
+}
 
-    func orcaRoundIcon() -> some View {
-        font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(OrcaTheme.ink)
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
-            .orcaGlass(Circle())
+struct OrcaCloseItem: ToolbarContent {
+    let title: LocalizedStringKey
+    var disabled = false
+    let action: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(title, systemImage: "xmark", role: .cancel, action: action)
+                .disabled(disabled)
+        }
     }
 }
 

@@ -25,7 +25,7 @@ struct OpenNotificationView: View {
                     WorkspaceTerminals(service: service, workspace: workspace)
                 }
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar { OrcaCloseItem(title: "关闭") { dismiss() } }
         }
     }
 }
